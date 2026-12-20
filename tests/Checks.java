@@ -1,0 +1,95 @@
+package fan.beacon;
+import java.util.*;
+class Checks {
+    public static void main(String[] args) throws Exception {
+        byte[] one=Recognition.fresh(16),two=Recognition.fresh(16);
+        byte[] friend=Recognition.fresh(32),stranger=Recognition.fresh(32);
+        byte[] packet=Recognition.reply(Arrays.asList(friend),one,two,32);
+        assert packet.length==1024;
+        assert Recognition.match(Arrays.asList(stranger,friend),two,one,packet)==1;
+        assert Recognition.match(Arrays.asList(stranger),two,one,packet)==-1;
+        assert Recognition.match(Arrays.asList(friend),Recognition.fresh(16),one,packet)==-1;
+        assert Recognition.match(Arrays.asList(friend),one,two,packet)==-1;
+        System.out.println("PASS | Contacts: known, unknown, new session, direction");
+        Presence game=new Presence();
+        assert !game.visible(10);
+        game.accept("launch",Presence.RESUME,100);
+        game.accept("battle",Presence.RESUME,180);
+        game.accept("launch",Presence.PAUSE,220);
+        game.accept("launch",Presence.STOP,280);
+        assert game.visible(300);
+        game.accept("battle",Presence.PAUSE,500);
+        assert game.visible(800);
+        assert !game.visible(3000);
+        game.accept("battle",Presence.RESUME,3200);
+        game.accept("battle",Presence.STOP,2000);
+        assert game.visible(3500);
+        game.accept("battle",Presence.STOP,4200);
+        game.accept("battle",Presence.RESUME,3200);
+        assert !game.visible(4300);
+        game.accept("launch",Presence.RESUME,6000);
+        game.clear();
+        assert !game.visible(6500);
+        Peers p=new Peers();
+        byte[] own={16,2,3,4,5,6,7,8};
+        byte[] foreign={16,2,3,4,5,6,7,9};
+        p.receive(null,own,0,null);p.receive(own,own,0,null);
+        p.receive(new byte[8],own,0,null);p.receive(new byte[6],own,0,null);
+        assert p.count()==0;
+        p.receive(foreign,own,100,"peer");
+        p.receive(foreign,own,110,"peer");
+        assert p.count()==1&&p.playing()==0;
+        int number=p.snapshot().get(0).number;
+        assert number>0;
+        foreign[0]=17;p.receive(foreign,own,500,"peer");
+        assert p.count()==1&&p.playing()==1;
+        assert p.snapshot().get(0).number==number;
+        foreign[5]++;p.receive(foreign,own,500,"peer");
+        assert p.count()==1&&p.playing()==1;
+        assert p.snapshot().get(0).number!=number;
+        p.expire(500+Peers.TTL-1);assert p.count()==1;
+        p.expire(500+Peers.TTL);assert p.count()==0;
+        byte[] newOwn={16,(byte)129,1,2,3,4,5,6,7,8};
+        byte[] newPeer={17,(byte)210,5,2,3,4,5,6,7,8};
+        p.receive(newOwn,newOwn,100,"self");
+        assert p.count()==0;
+        p.receive(newPeer,newOwn,110,"near");
+        p.receive(newPeer,newOwn,120,"near");
+        assert p.count()==1&&p.playing()==1;
+        Peers.Seen seen=p.snapshot().get(0);
+        assert seen.port==210&&seen.token.length==8&&seen.token[0]==5;
+        newPeer[1]=(byte)133;newPeer[0]=16;
+        p.receive(newPeer,newOwn,130,"near");
+        assert p.snapshot().get(0)==seen&&seen.port==133&&p.playing()==0;
+        assert p.find(seen.token,130+Peers.TTL-1)==seen;
+        assert p.find(seen.token,130+Peers.TTL)==null;
+        byte[] other={0,1,2,3,4,5,6,(byte)255};
+        assert Peers.display(other).equals("0001 0203 0405 06FF");
+        Peers.Seen guest=p.pending(other);
+        assert p.find(other,140)==null&&p.count()==1&&guest.port==0;
+        newPeer[0]=17;p.receive(newPeer,newOwn,115,"near");
+        assert p.playing()==0&&seen.time==130;
+        newPeer[5]++;p.receive(newPeer,newOwn,110,"near");
+        assert p.snapshot().get(0)==seen&&p.count()==1;
+        p.clear();assert p.find(seen.token,150)==null;
+        for(int i=0;i<256;i++){
+            boolean valid=i<14||(i>=20&&i<=23)||(i>=101&&i<=199);
+            assert (Phrases.line(i)!=null)==valid;
+        }
+        assert Phrases.line(6).equals("你开房间")&&Phrases.line(7).equals("我开房间");
+        assert Phrases.line(23).contains("终极模拟")&&Phrases.line(199).contains("99");
+        String key="00Abcd1234";
+        for(String name:new String[]{"标准模拟","险境模拟","绝境模拟","终极模拟","新难度"}){
+            String raw="["+key+"]匿名博士邀请你加入卫戍协议：规程【"+name+"】";
+            Invite entry=Invite.parse(raw);
+            assert entry!=null&&key.equals(entry.key)&&name.equals(entry.difficulty)&&entry.raw.equals(raw);
+            assert Invite.parse(raw+raw)==null;
+            assert Invite.parse(raw.replace('：',':'))!=null;
+        }
+        assert Invite.parse("["+key+"]").key.equals(key);
+        assert Invite.parse(key).difficulty.equals("难度未提供");
+        assert Invite.parse("无效")==null&&Invite.parse(null)==null;
+        assert Invite.parse("[00Abcd1234]博士邀请你加入卫戍协议:规程【终极模拟】").color()==0xffff0024;
+        System.out.println("PASS | Foreground transitions, BLE identity, flags, expiry, BLE port, all 256 phrase codes and invitation parser");
+    }
+}

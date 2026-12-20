@@ -1,0 +1,9 @@
+ONNX Runtime Android 1.22.0 (MIT, Microsoft)
+https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0/
+See ONNXRuntime.txt and ThirdPartyNotices.txt.
+
+PaddleOCR ch_PP-OCRv4 mobile detection and recognition (Apache License 2.0)
+https://github.com/PaddlePaddle/PaddleOCR
+ONNX exports distributed by RapidAI in rapidocr-onnxruntime 1.4.4
+https://pypi.org/project/rapidocr-onnxruntime/1.4.4/
+Models bundled unmodified. See Apache-2.0.txt.

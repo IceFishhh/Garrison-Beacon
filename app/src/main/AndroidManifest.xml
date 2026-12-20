@@ -1,0 +1,28 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="fan.beacon">
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+    <queries>
+        <package android:name="com.hypergryph.arknights"/>
+        <package android:name="com.hypergryph.arknights.bilibili"/>
+    </queries>
+    <application android:allowBackup="false" android:label="卫戍信标" android:icon="@drawable/beacon" android:theme="@style/Terminal">
+        <activity android:name=".Home" android:screenOrientation="portrait" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <activity android:name=".Range" android:screenOrientation="landscape" android:exported="false"/>
+        <activity android:name=".Capture" android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" android:exported="false" android:taskAffinity="fan.beacon.capture" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"/>
+        <service android:name=".FrameService" android:foregroundServiceType="mediaProjection" android:exported="false"/>
+        <service android:name=".Signal" android:exported="false" android:foregroundServiceType="connectedDevice"/>
+    </application>
+</manifest>

@@ -1,0 +1,583 @@
+package fan.beacon;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.os.*;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.text.InputFilter;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import static fan.beacon.Ui.*;
+import static fan.beacon.Art.*;
+
+final class Terminal {
+    final Home a;
+    final Book book;
+    final SharedPreferences prefs;
+    final int gutter;
+    final String local;
+    final FrameLayout base;
+    final ArrayDeque<Surface> surfaces=new ArrayDeque<>();
+    int step,tab,choice;
+    Invite draft;
+    final Talk talk;
+    private final String[] subtitles={"切换后暂停，在首页点击「开启发现」","游戏进入前台时自动发现","保持附近可见，可手动暂停"};
+    class Surface {
+        TextView caption;
+        final LinearLayout root=stack(a,false),body=stack(a,false);
+        final ScrollView scroll=new ScrollView(a);
+        final ArrayList<Runnable> bindings=new ArrayList<>();
+        Surface(){
+            root.setBackgroundColor(BG);
+            scroll.setVerticalScrollBarEnabled(false);scroll.addView(body);
+        }
+        void content(){root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));}
+        void bind(Runnable r){bindings.add(r);r.run();}
+        void refresh(){for(Runnable r:bindings)r.run();}
+    }
+    Terminal(Home activity){
+        a=activity;book=Book.get(a);talk=new Talk(this);prefs=a.getPreferences(0);
+        gutter=a.getResources().getConfiguration().screenWidthDp<=360?14:20;
+        local=prefs.getString("local",String.format(Locale.ROOT,"%06d",new java.security.SecureRandom().nextInt(1000000)));
+        prefs.edit().putString("local",local).apply();
+        base=new FrameLayout(a);base.setBackgroundColor(PAPER);insets(base);
+        a.setContentView(base);
+    }
+    void start(Bundle state){
+        int intro=state==null?(prefs.getBoolean("joined",false)?0:1):state.getInt("step");
+        choice=state==null?a.mode:state.getInt("choice",a.mode);
+        if(intro>0)intro(intro);
+        else page(state==null?0:state.getInt("tab"));
+    }
+    void save(Bundle out){out.putInt("step",step);out.putInt("tab",tab);out.putInt("choice",choice);}
+    void refresh(){if(!surfaces.isEmpty())surfaces.getLast().refresh();}
+    boolean back(){
+        if(surfaces.size()>1){pop();return true;}
+        if(step==2){intro(1);return true;}
+        if(step==0&&tab!=0){page(0);return true;}
+        return false;
+    }
+    void clear(){base.removeAllViews();surfaces.clear();}
+    void mount(Surface s){surfaces.addLast(s);base.addView(s.root,-1,-1);}
+    void pop(){
+        if(surfaces.size()<2)return;
+        base.removeView(surfaces.removeLast().root);
+        Surface prev=surfaces.getLast();prev.root.setVisibility(View.VISIBLE);prev.refresh();
+    }
+    void close(){while(surfaces.size()>1)pop();}
+    Surface panel(String name){
+        Surface p=new Surface();
+        LinearLayout bar=stack(a,true);bar.setBackgroundColor(INK);pad(bar,6,0);
+        if(surfaces.size()>1){
+            ImageView back=iconButton(R.drawable.i_next,WHITE,"返回上一级",v->pop());back.setRotation(180);
+            bar.addView(back,dp(a,44),dp(a,48));
+        }
+        TextView title=text(a,name,16,WHITE,true);p.caption=title;pad(title,10,0);stretch(bar,title);
+        bar.addView(iconButton(R.drawable.i_close,WHITE,"关闭",v->close()),dp(a,46),dp(a,50));
+        add(p.root,bar,52,0);p.content();pad(p.body,gutter,18);
+        surfaces.getLast().root.setVisibility(View.GONE);mount(p);enter(p.body,true,1);
+        return p;
+    }
+    ImageView icon(int id,int color){
+        ImageView image=new ImageView(a);image.setImageResource(id);image.setColorFilter(color);return image;
+    }
+    ImageView iconButton(int id,int color,String desc,View.OnClickListener tap){
+        ImageView image=icon(id,color);image.setContentDescription(desc);pad(image,11,11);press(image,tap);return image;
+    }
+    TextView label(String en,int color){
+        TextView v=text(a,en,12,color,false);v.setLetterSpacing(.07f);v.setTypeface(Typeface.SERIF);return v;
+    }
+    TextView title(String value,int color){
+        TextView h=text(a,value,24,color,true);h.setTypeface(Typeface.SERIF,Typeface.BOLD);h.setLetterSpacing(-.035f);h.setAccessibilityHeading(true);return h;
+    }
+    TextView note(LinearLayout p,String message,int gap){
+        TextView t=text(a,message,12,MID,false);t.setLineSpacing(dp(a,3),1);add(p,t,-2,gap);return t;
+    }
+    TextView action(String value,int bg,int fg,View.OnClickListener tap){
+        TextView b=button(a,value,bg,fg,tap);press(b,tap);return b;
+    }
+    void strip(LinearLayout p,int color,int thickness,int top){
+        View rule=new View(a);rule.setBackgroundColor(color);add(p,rule,thickness,top);
+    }
+    LinearLayout group(LinearLayout parent){
+        LinearLayout p=stack(a,false);pad(p,gutter,0);add(parent,p,-2,0);return p;
+    }
+    void header(Surface p,boolean intro){
+        LinearLayout h=stack(a,true);h.setBackgroundColor(PAPER);h.setPadding(dp(a,gutter),0,dp(a,10),0);
+        h.addView(icon(R.drawable.i_logo,INK),dp(a,34),dp(a,36));
+        LinearLayout mark=stack(a,false);mark.setPadding(dp(a,9),0,0,0);
+        mark.addView(title("卫戍信标",INK));mark.addView(label("GARRISON BEACON",MID));stretch(h,mark);
+        if(!intro){
+            h.addView(iconButton(R.drawable.i_bell,INK,"邀请收件箱",v->inbox()),dp(a,44),dp(a,44));
+            h.addView(iconButton(R.drawable.i_set,INK,"终端设置",v->settings()),dp(a,44),dp(a,44));
+        }
+        add(p.root,h,68,0);strip(p.root,LINE,1,0);
+    }
+    void nav(Surface s){
+        strip(s.root,LINE,1,0);
+        LinearLayout bar=stack(a,true);bar.setBackgroundColor(PAPER);
+        String[] names={"附近","通讯","交汇","我的"};
+        int[] icons={R.drawable.i_radar,R.drawable.i_chat,R.drawable.i_time,R.drawable.i_me};
+        for(int i=0;i<4;i++){
+            int index=i;boolean on=tab==i;
+            LinearLayout item=stack(a,false);item.setGravity(Gravity.CENTER_HORIZONTAL);
+            View top=new View(a);top.setBackgroundColor(on?BLUE:Color.TRANSPARENT);item.addView(top,dp(a,36),dp(a,4));
+            ImageView glyph=icon(icons[i],on?INK:MID);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(a,22),dp(a,22));lp.topMargin=dp(a,8);
+            item.addView(glyph,lp);TextView t=text(a,names[i],12,on?INK:MID,on);t.setGravity(Gravity.CENTER);
+            add(item,t,-2,4);
+            if(i==1)s.bind(()->{
+                Courier link=Signal.social();
+                int n=link==null?0:link.unread();
+                t.setText(n==0?"通讯":"通讯 · "+n);t.setTextColor(n>0?0xffac3600:on?INK:MID);
+            });
+            item.setSelected(on);item.setContentDescription(names[i]);press(item,v->{
+                if(tab!=index)page(index);else s.scroll.smoothScrollTo(0,0);
+            });
+            bar.addView(item,new LinearLayout.LayoutParams(0,-1,1));
+        }
+        add(s.root,bar,66,0);
+    }
+    void heading(LinearLayout p,String name,String en){
+        LinearLayout h=stack(a,true);h.setBaselineAligned(true);stretch(h,title(name,INK));h.addView(label(en,MID));
+        add(p,h,-2,17);strip(p,INK,2,11);
+    }
+    void section(LinearLayout p,String name,int n){
+        LinearLayout h=stack(a,true);h.setBackgroundColor(0xffdce4e2);
+        View line=new View(a);line.setBackgroundColor(0xff218570);h.addView(line,dp(a,3),-1);
+        TextView t=text(a,name,16,INK,true);pad(t,10,0);stretch(h,t);
+        TextView amount=text(a,String.format(Locale.ROOT,"%02d",n),16,MID,true);amount.setTypeface(a.getResources().getFont(R.font.bender));pad(amount,10,0);h.addView(amount);
+        add(p,h,34,17);
+    }
+    TextView row(LinearLayout p,String name,String subtitle,View.OnClickListener tap){
+        LinearLayout box=stack(a,true);box.setMinimumHeight(dp(a,72));pad(box,0,12);
+        LinearLayout description=stack(a,false);description.addView(text(a,name,16,INK,true));
+        TextView desc=note(description,subtitle,3);stretch(box,description);
+        if(tap!=null){
+            box.addView(icon(R.drawable.i_next,INK),dp(a,23),dp(a,23));press(box,tap);
+        }
+        add(p,box,-2,0);strip(p,LINE,1,0);return desc;
+    }
+    void page(int pos){
+        int from=tab;tab=pos;step=0;clear();
+        Surface p=new Surface();header(p,false);p.content();nav(p);
+        if(pos==0)cover(p);
+        LinearLayout body=group(p.body);
+        body.setPadding(dp(a,gutter),0,dp(a,gutter),dp(a,26));
+        if(pos<=1){
+            LinearLayout slot=stack(a,false);body.addView(slot);
+            p.bind(()->{
+                if(slot.getTag()==draft)return;
+                slot.setTag(draft);slot.removeAllViews();
+                if(draft!=null)inviteCard(slot,draft,v->inbox());
+            });
+        }
+        heading(body,new String[]{"附近博士","通讯录","交汇档案","个人终端"}[tab],
+            new String[]{"NEARBY","CONTACTS","ENCOUNTERS","SETTINGS"}[tab]);
+        if(pos==0)nearby(p,body);
+        if(pos==1)talk.contacts(p,body);
+        if(pos==2){
+            LinearLayout records=stack(a,false);body.addView(records);
+            p.bind(()->{
+                if(Integer.valueOf(book.revision).equals(records.getTag()))return;
+                records.setTag(book.revision);records.removeAllViews();archive(records);
+            });
+        }
+        if(pos==3)personal(p,body);
+        mount(p);if(from!=pos)enter(p.body,false,Integer.compare(pos,from));
+    }
+    void cover(Surface s){
+        Art.BeaconArt art=new Art.BeaconArt(a);
+        int height=Math.max(207,Math.min(272,(int)(a.getResources().getConfiguration().screenHeightDp*.29f)));
+        add(s.body,art,height,0);
+        LinearLayout fg=stack(a,false);pad(fg,gutter,18);art.addView(fg,-1,-1);
+        TextView state=text(a,"",16,WHITE,true);fg.addView(state);
+        add(fg,label("LOCAL SIGNAL",0xffbed5cf),-2,5);
+        LinearLayout count=stack(a,true);count.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout digits=stack(a,true);int[] shapes={R.drawable.n0,R.drawable.n1,R.drawable.n2,R.drawable.n3,R.drawable.n4,R.drawable.n5,R.drawable.n6,R.drawable.n7,R.drawable.n8,R.drawable.n9};
+        count.addView(digits);TextView unit=text(a,"位博士",16,WHITE,true);pad(unit,9,0);count.addView(unit);
+        fg.addView(count,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout buttons=stack(a,true);
+        TextView mode=action("",0xff142426,MINT,v->modes());
+        mode.setBackground(ripple(outline(0xff142426,0xff809995,dp(a,1))));
+        Drawable arrow=a.getDrawable(R.drawable.i_next);arrow.setTint(MINT);arrow.setBounds(0,0,dp(a,16),dp(a,16));
+        mode.setCompoundDrawables(null,null,arrow,null);mode.setCompoundDrawablePadding(dp(a,7));
+        buttons.addView(mode);stretch(buttons,new View(a));
+        TextView run=action("",MINT,INK,v->a.toggle());run.setMinWidth(dp(a,105));buttons.addView(run);
+        add(fg,buttons,46,0);
+        s.bind(()->{
+            boolean started=Signal.instance!=null,active=Signal.live();
+            art.live(active);
+            state.setText((active?"◆  ":"◇  ")+(started||a.hint.isEmpty()?Signal.last:a.hint));
+            String countText=String.format(Locale.ROOT,"%02d",Signal.count());
+            if(!countText.equals(digits.getTag())){
+                digits.setTag(countText);digits.setContentDescription(String.valueOf(Signal.count()));digits.removeAllViews();
+                int h=height<222?53:68;
+                for(int i=0;i<countText.length();i++)
+                    digits.addView(icon(shapes[countText.charAt(i)-'0'],WHITE),dp(a,h*79/100),dp(a,h));
+                enter(digits,true,1);
+            }
+            mode.setText(Signal.modes[a.mode]);
+            String title=started?(a.mode==1?"结束待命":"停止发现"):a.mode==1?"启动待命":"开启发现";
+            run.setContentDescription(title);run.setText((started?"■  ":"▶  ")+title);
+            if(run.isSelected()!=started){
+                run.setSelected(started);run.setTextColor(started?WHITE:INK);
+                run.setBackground(ripple(outline(started?0xff142426:MINT,started?0xff99b9b2:MINT,dp(a,1))));
+            }
+        });
+    }
+    void nearby(Surface p,LinearLayout pane){
+        TextView launch=action("打开明日方舟",INK,WHITE,v->a.openGame());
+        add(pane,launch,46,12);
+        LinearLayout list=stack(a,false);add(pane,list,-2,0);
+        final String[] prev={""};
+        p.bind(()->{
+            launch.setVisibility(a.mode==1?View.VISIBLE:View.GONE);
+            launch.setText(Signal.instance==null?"启动待命并打开明日方舟":"打开明日方舟");
+            StringBuilder key=new StringBuilder(Signal.last).append(a.mode).append(Signal.live());
+            Courier link=Signal.social();
+            if(link!=null){
+                key.append(':').append(link.changes);
+                for(Courier.Chat chat:link.chats)if(chat.rejected)key.append(chat.retryable());
+            }
+            java.util.List<Peers.Seen> peers=Signal.nearby();
+            for(Peers.Seen item:peers)key.append('/').append(item.number).append(item.playing);
+            if(prev[0].contentEquals(key))return;
+            prev[0]=key.toString();list.removeAllViews();
+            if(link!=null&&link.unread()>0){
+                add(list,action("通讯动态  "+link.unread()+"   ·   查看",MINT,INK,v->page(1)),46,10);
+            }
+            if(link!=null&&!link.issue.isEmpty())note(list,link.issue,10);
+            if(peers.isEmpty()){
+                boolean running=Signal.instance!=null;
+                String status=Signal.live()?"暂未发现附近的博士":!running?"附近发现已暂停":
+                    a.mode==1?"等待明日方舟进入前台":"正在连接附近设备";
+                if(running&&!Signal.live()&&Signal.last.contains("蓝牙"))status=Signal.last;
+                TextView line=text(a,status,16,MID,false);line.setGravity(Gravity.CENTER);add(list,line,-2,30);
+                TextView t=note(list,Signal.live()?"两台设备都开启发现后，信标会显示在这里。":
+                    a.mode==1?"也可以从上方直接进入游戏。":"开启发现后，附近的博士也能发现你。",7);
+                t.setGravity(Gravity.CENTER);
+                LinearLayout actions=stack(a,true);actions.setGravity(Gravity.CENTER);
+                if(Signal.discovering()){
+                    actions.addView(action("重新扫描",MINT,INK,v->{Signal.rescan();toast(Signal.scanning());}));
+                    actions.addView(new View(a),dp(a,8),1);
+                }
+                actions.addView(action("打开设置",INK,WHITE,v->settings()));add(list,actions,46,18);
+                return;
+            }
+            note(list,"游戏中 "+Signal.players()+" 位   /   编号仅在本次发现期间有效",10);
+            if(link!=null)talk.batch(list,link,peers);
+            for(Peers.Seen item:peers){
+                LinearLayout r=stack(a,true);pad(r,0,12);
+                r.addView(new Art.Crest(a,item.number%4),dp(a,50),dp(a,50));
+                LinearLayout info=stack(a,false);pad(info,11,0);
+                Courier.Chat current=link==null?null:link.chat(item);
+                info.addView(text(a,current!=null&&current.open()?current.name():"匿名博士 "+String.format(Locale.ROOT,"%02d",item.number),16,INK,true));
+                note(info,item.playing?"正在游玩明日方舟":"附近可见",4);stretch(r,info);
+                String label=item.port==0?"仅发现":current==null||current.retryable()?"申请通讯":current.state;
+                TextView tag=text(a,label,12,0xff136554,true);
+                if(item.port!=0&&link!=null)press(r,v->talk.select(link,item));
+                tag.setBackgroundColor(0xffd3e8e2);pad(tag,7,3);r.addView(tag);list.addView(r);strip(list,LINE,1,0);
+            }
+        });
+    }
+    void card(Book.Card card){
+        if(card==null||!book.cards.contains(card))return;
+        Surface s=panel("交汇详情");
+        LinearLayout p=s.body;
+        s.bind(()->{
+            if(Integer.valueOf(book.revision).equals(p.getTag()))return;
+            p.removeAllViews();p.setTag(book.revision);
+            if(!book.cards.contains(card)){note(p,"已移除本机档案",12);return;}
+            heading(p,card.name(),card.friend?"FRIEND":"CONTACT");
+            note(p,card.role()+"   /   本机编号 "+card.number,12);
+            row(p,"修改备注","仅自己可见",v->{
+                Surface edit=panel("修改备注");
+                EditText field=field(edit.body,"本机备注",card.alias,10);
+                add(edit.body,action("保存备注",MINT,INK,w->{
+                    card.alias=field.getText().toString().trim();book.save(card);
+                    Courier link=Signal.social();if(link!=null)link.changes++;
+                    a.getSystemService(android.view.inputmethod.InputMethodManager.class)
+                        .hideSoftInputFromWindow(field.getWindowToken(),0);
+                    pop();
+                }),48,16);
+            });
+            Courier link=Signal.social();
+            if(link!=null)for(Courier.Chat chat:link.chats)if(chat.open()&&chat.bond.card==card){
+                row(p,"继续通讯","已连接 · 快捷短语与同盟邀请",v->talk.room(link,chat));break;
+            }
+            note(p,"双方再次同意附近通讯后可识别彼此。删除档案会停止识别。",12);
+            row(p,"清除交汇日期","保留关系与备注",v->confirm(card,false));
+            row(p,"移除本机档案","清除本机关系、备注及日期",v->confirm(card,true));
+            section(p,"最近交汇",card.days.size());
+            if(card.days.isEmpty())note(p,"暂无交汇日期",14);
+            java.util.LinkedHashMap<String,Integer> days=new java.util.LinkedHashMap<>();
+            for(String day:card.days)days.put(day,days.getOrDefault(day,0)+1);
+            for(String day:days.keySet())row(p,day,"交汇 "+days.get(day)+" 次",null);
+        });
+    }
+    void confirm(Book.Card card,boolean forget){
+        Surface s=panel(forget?"移除本机档案":"清除交汇日期");
+        note(s.body,forget?"移除后本机将无法识别这位博士，对方设备上的记录不受影响。":
+            "仅清空本机已有日期。下次双方都开启记录并同意通讯时会重新记录。",12);
+        talk.pair(s.body,"取消",v->pop(),forget?"确认移除":"确认清除",v->{
+            if(forget){book.forget(card);pop();}
+            else{card.days.clear();book.save(card);}
+            pop();
+        });
+    }
+    void archive(LinearLayout p){
+        int total=0,again=0;
+        for(Book.Card card:book.cards){total+=card.days.size();if(card.days.size()>1)again++;}
+        LinearLayout panel=stack(a,true);panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff121d1e,0xff20403d}));
+        for(int i=0;i<2;i++){
+            if(i==1){View mid=new View(a);mid.setBackgroundColor(0xff678880);panel.addView(mid,1,dp(a,60));}
+            LinearLayout stat=stack(a,false);pad(stat,18,0);stat.addView(text(a,i==0?"累计交汇":"再次相遇",12,WHITE,true));
+            add(stat,text(a,i==0?total+" 次":again+" 位",24,MINT,true),-2,7);stretch(panel,stat);
+        }
+        add(p,panel,99,15);
+        note(p,"双方同意后记录。每次重新建立通讯计一次，仅在本机保留每位最近 50 次的日期。",12);
+        TextView control=action(book.recording()?"暂停记录":"恢复记录",book.recording()?INK:MINT,book.recording()?WHITE:INK,v->{book.toggle();refresh();});
+        LinearLayout toggles=stack(a,true);
+        TextView setting=text(a,book.recording()?"已开启交汇记录":"已暂停交汇记录",16,INK,true);
+        stretch(toggles,setting);toggles.addView(control);add(p,toggles,46,14);
+        note(p,"下次建立通讯时生效。任一方暂停，双方都不新增日期，已有好友仍可识别。",9);
+        section(p,"本机档案",book.cards.size());
+        if(book.cards.isEmpty()){
+            note(p,"暂无交汇记录。在临时通讯中选择「仅记录交汇」或「添加好友」。",18);
+            add(p,action("去附近选择博士",MINT,INK,v->page(0)),48,18);
+        }
+        java.util.List<Book.Card> ordered=new ArrayList<>(book.cards);
+        ordered.sort((x,y)->(y.days.isEmpty()?"":y.latest()).compareTo(x.days.isEmpty()?"":x.latest()));
+        for(Book.Card card:ordered)
+            row(p,card.name()+"   /   "+card.role(),card.latest()+"   ·   "+card.days.size()+" 次",v->card(card));
+    }
+    void profile(LinearLayout p,boolean interactive){
+        FrameLayout f=new FrameLayout(a);f.addView(new Art.Pattern(a,0),-1,-1);
+        LinearLayout wrap=stack(a,true);pad(wrap,16,0);f.addView(wrap,-1,-1);
+        wrap.addView(icon(R.drawable.i_logo,MINT),dp(a,52),dp(a,52));
+        LinearLayout info=stack(a,false);pad(info,12,0);info.addView(label("BEACON / "+local,MINT));
+        add(info,title(prefs.getString("name","匿名博士"),WHITE),-2,6);
+        add(info,text(a,prefs.getString("bio","随时欢迎组队"),12,0xffd3e0dd,false),-2,5);stretch(wrap,info);
+        if(interactive){wrap.addView(icon(R.drawable.i_next,WHITE),dp(a,20),dp(a,20));press(f,v->edit());}
+        add(p,f,-2,15);f.setMinimumHeight(dp(a,132));
+    }
+    void edit(){
+        Surface s=panel("编辑名片");
+        note(s.body,"资料仅保存在本机，不会随蓝牙广播。",0);
+        EditText name=field(s.body,"博士代号",prefs.getString("name","匿名博士"),12);
+        EditText bio=field(s.body,"个人简介",prefs.getString("bio","随时欢迎组队"),28);
+        add(s.body,action("保存名片",MINT,INK,v->{
+            String n=name.getText().toString().trim();
+            if(n.isEmpty()){name.setError("请输入代号");return;}
+            prefs.edit().putString("name",n).putString("bio",bio.getText().toString().trim()).apply();
+            a.getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(v.getWindowToken(),0);
+            page(3);
+        }),48,20);
+    }
+    EditText field(LinearLayout p,String label,String value,int limit){
+        note(p,label,18);EditText e=new EditText(a);e.setSingleLine();e.setHint(label);
+        e.setTextSize(16);e.setBackgroundColor(WHITE);e.setTextColor(INK);pad(e,12,0);
+        e.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});e.setText(value);add(p,e,50,7);return e;
+    }
+    void personal(Surface s,LinearLayout p){
+        profile(p,true);
+        row(p,"查看名片","预览本机资料",v->{Surface card=panel("名片预览");profile(card.body,false);Role.show(card.body,Role.saved(a));note(card.body,"本地编号仅用于本机展示。",14);});
+        Role r=Role.saved(a);
+        row(p,"游戏角色",r.valid()?r.name+"  /  LV "+r.level:"未关联 · 可从游戏主页截图识别",v->Role.page(this));
+        section(p,"运行与隐私",4);common(s,p);
+        row(p,"终端设置","通知、悬浮窗与诊断",v->settings());
+    }
+    void common(Surface s,LinearLayout p){
+        LinearLayout discovery=stack(a,true);discovery.setMinimumHeight(dp(a,72));
+        LinearLayout info=stack(a,false);info.addView(text(a,"附近发现",16,INK,true));
+        TextView desc=note(info,"",3);stretch(discovery,info);
+        FrameLayout track=new FrameLayout(a);View block=new View(a);
+        track.addView(block,new FrameLayout.LayoutParams(dp(a,18),dp(a,18),Gravity.CENTER_VERTICAL));
+        discovery.addView(track,dp(a,44),dp(a,24));press(discovery,v->a.toggle());p.addView(discovery);strip(p,LINE,1,0);
+        TextView mode=row(p,"运行模式","",v->modes());
+        row(p,"权限配置","附近设备、使用情况访问、悬浮窗",v->permissions());
+        s.bind(()->{
+            boolean on=Signal.instance!=null;
+            desc.setText(on?Signal.last:"已停止广播与搜寻");
+            discovery.setSelected(on);discovery.setContentDescription("附近发现"+(on?"已开启":"已关闭"));
+            track.setBackgroundColor(on?BLUE:0xff6e7574);block.setBackgroundColor(on?INK:WHITE);
+            block.setTranslationX(dp(a,on?23:3));mode.setText(Signal.modes[a.mode]);
+        });
+    }
+    void settings(){
+        Surface s=panel("终端设置");LinearLayout p=s.body;common(s,p);
+        section(p,"游戏悬浮窗",2);
+        TextView pin=row(p,"临时显示 10 分钟","",v->{
+            if(!Settings.canDrawOverlays(a)){a.special(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);return;}
+            if(Signal.instance==null){toast("请先开启附近发现或启动待命");return;}
+            Signal.instance.togglePin();refresh();
+        });
+        s.bind(()->pin.setText(Signal.instance!=null&&Signal.instance.pinned()?"正在跨应用显示 · 点击取消":"服务运行时可用，锁屏后取消"));
+        row(p,"邀请收件箱","查看收到的邀请或粘贴游戏邀请",v->inbox());
+        section(p,"测试与诊断",2);
+        row(p,"悬浮窗诊断","查看游戏识别和窗口挂载情况",v->a.diagnostics());
+        row(p,"横屏悬浮窗测试","使用示例验证同盟密钥解析",v->{
+            if(!Settings.canDrawOverlays(a)){a.special(Settings.ACTION_MANAGE_OVERLAY_PERMISSION);return;}
+            if(Signal.instance!=null&&Signal.instance.pinned())Signal.instance.togglePin();
+            a.startActivity(new Intent(a,Range.class));
+        });
+        note(p,"卫戍信标  /  0.14    ·    非官方同人应用",21);
+    }
+    void permissions(){
+        Surface s=panel("权限配置");note(s.body,"点击对应项目配置系统权限，可随时撤回。",0);grants(s,s.body,true);
+    }
+    void grants(Surface s,LinearLayout p,boolean all){
+        grant(s,p,"附近设备","通过蓝牙发现附近的博士",v->a.requestNearby(),()->Signal.allowed(a));
+        if(all||choice==1)grant(s,p,"使用情况访问","识别游戏前台，允许后可广播游戏状态",v->a.special(Settings.ACTION_USAGE_ACCESS_SETTINGS),()->Game.allowed(a));
+        grant(s,p,"游戏悬浮窗","在游戏上方查看信标、解析邀请",v->a.special(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),()->Settings.canDrawOverlays(a));
+        if(Build.VERSION.SDK_INT>=33)grant(s,p,"运行通知","在通知栏停止发现或临时显示",v->{
+            if(a.granted(Manifest.permission.POST_NOTIFICATIONS))a.details();
+            else a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},102);
+        },()->a.granted(Manifest.permission.POST_NOTIFICATIONS));
+    }
+    void grant(Surface s,LinearLayout p,String title,String sub,View.OnClickListener tap,java.util.function.BooleanSupplier allowed){
+        LinearLayout r=stack(a,true);r.setMinimumHeight(dp(a,70));pad(r,0,10);LinearLayout info=stack(a,false);info.addView(text(a,title,16,INK,true));note(info,sub,3);stretch(r,info);
+        TextView state=text(a,"",12,MID,true);state.setPadding(dp(a,10),0,0,0);r.addView(state);
+        s.bind(()->{boolean ok=allowed.getAsBoolean();state.setText(ok?"已允许":"去授权  ›");state.setTextColor(ok?0xff04634e:0xff006997);});
+        press(r,tap);p.addView(r);strip(p,LINE,1,0);
+    }
+    void modes(){
+        Surface s=panel("运行模式");note(s.body,"选择后立即生效。停止期间切换模式不会自动启动。",0);
+        options(s.body,a.mode,i->{a.change(i);pop();});
+    }
+    void options(LinearLayout dest,int selected,java.util.function.IntConsumer callback){
+        LinearLayout list=stack(a,false);add(dest,list,-2,6);
+        for(int i=0;i<3;i++){
+            final int index=i;boolean on=i==selected;
+            LinearLayout r=stack(a,true);r.setMinimumHeight(dp(a,76));
+            if(on){View line=new View(a);line.setBackgroundColor(BLUE);r.addView(line,dp(a,4),-1);}
+            LinearLayout info=stack(a,false);info.setPadding(on?dp(a,10):0,dp(a,12),dp(a,6),dp(a,12));
+            info.addView(text(a,Signal.modes[i],16,INK,true));note(info,subtitles[i],3);stretch(r,info);
+            if(on){TextView label=text(a,"已选",12,0xff155770,true);pad(label,10,0);r.addView(label);}
+            FrameLayout square=new FrameLayout(a);
+            square.setBackground(outline(BG,on?0xff006997:0xff728281,dp(a,2)));
+            if(on){View fill=new View(a);fill.setBackgroundColor(BLUE);square.addView(fill,new FrameLayout.LayoutParams(dp(a,10),dp(a,10),Gravity.CENTER));}
+            r.addView(square,dp(a,22),dp(a,22));r.setSelected(on);r.setContentDescription(Signal.modes[i]+(on?"，已选":""));
+            press(r,v->callback.accept(index));add(list,r,-2,0);strip(list,LINE,1,0);
+        }
+    }
+    void intro(int stage){
+        step=stage;clear();boolean first=step==1;
+        Surface p=new Surface();header(p,true);p.content();
+        Art.BeaconArt art=new Art.BeaconArt(a);art.live(true);
+        int height=a.getResources().getConfiguration().screenHeightDp;
+        add(p.body,art,height<700?125:Math.min(205,height/4),0);
+        LinearLayout top=stack(a,false);pad(top,gutter,16);art.addView(top,-1,-1);
+        top.addView(text(a,"◆  匿名博士",16,WHITE,true));top.addView(new View(a),new LinearLayout.LayoutParams(-1,0,1));
+        top.addView(label("BEACON / "+local,MINT));add(top,title("欢迎接入，博士",WHITE),-2,5);
+        LinearLayout body=group(p.body),head=stack(a,true);
+        stretch(head,title(first?"选择运行模式":"权限配置",INK));
+        TextView pos=text(a,first?"01  /  02":"02  /  02",16,MID,true);pos.setTypeface(a.getResources().getFont(R.font.bender));head.addView(pos);add(body,head,-2,18);
+        LinearLayout track=stack(a,true);
+        for(int i=0;i<2;i++){
+            if(i>0)track.addView(new View(a),dp(a,4),1);
+            View line=new View(a);line.setBackgroundColor(i<step?BLUE:LINE);track.addView(line,new LinearLayout.LayoutParams(0,-1,1));
+        }
+        add(body,track,3,13);
+        if(first){
+            note(body,"无需注册，使用匿名身份即可开始。之后可在「我的」中修改名片与运行模式。",14);
+            LinearLayout picks=stack(a,false);body.addView(picks);
+            TextView hint=note(body,"",11);
+            class Select implements java.util.function.IntConsumer {
+                public void accept(int index){
+                    choice=index;picks.removeAllViews();options(picks,index,this);
+                    hint.setText(new String[]{"由你决定何时开启和停止附近发现。","需要使用情况访问权限，进入游戏时自动发现。","离开游戏后仍对附近玩家可见，可随时停止。"}[index]);
+                }
+            }
+            new Select().accept(choice);
+        }else{
+            note(body,"当前为「"+Signal.modes[choice]+"」。点击下方项目按需授权，之后也能在设置中修改。",12);
+            grants(p,body,false);
+            TextView status=note(body,"",10);
+            p.bind(()->status.setText(!Signal.allowed(a)?"未允许附近设备，进入首页后发现保持关闭。":choice==1&&!Game.allowed(a)?"需要使用情况访问才能启动待命。":choice==0?"进入首页后，点「开启发现」开始搜寻。":choice==1?"进入首页后开始待命。":"进入首页后自动开启发现。"));
+        }
+        add(body,new View(a),12,0);
+        LinearLayout foot=stack(a,true);pad(foot,gutter,14);
+        foot.addView(action(first?"跳过":"上一步",0xffdce1de,INK,v->{if(first)finishIntro(true);else intro(1);}),dp(a,94),dp(a,48));
+        foot.addView(new View(a),dp(a,10),1);stretch(foot,action(first?"下一步":"进入首页",MINT,INK,v->{if(first)intro(2);else finishIntro(false);}));
+        add(p.root,foot,-2,0);mount(p);enter(body,false,first?-1:1);
+    }
+    void finishIntro(boolean skip){
+        if(skip)choice=0;
+        prefs.edit().putBoolean("joined",true).apply();a.change(choice);
+        page(0);
+        if(!skip&&choice!=0&&Signal.allowed(a)&&(choice!=1||Game.allowed(a))&&Signal.instance==null)a.startSignal();
+    }
+    void toast(String s){Toast.makeText(a,s,Toast.LENGTH_SHORT).show();}
+    void inviteCard(LinearLayout p,Invite x,View.OnClickListener tap){
+        inviteCard(p,x,"本机导入",tap);
+    }
+    void inviteCard(LinearLayout p,Invite x,String origin,View.OnClickListener tap){
+        FrameLayout f=new FrameLayout(a);f.addView(new Art.Pattern(a,1),-1,-1);
+        LinearLayout row=stack(a,true);f.addView(row,-1,-1);
+        View line=new View(a);line.setBackgroundColor(x.color());row.addView(line,dp(a,3),-1);
+        int mark=x.difficulty.equals("标准模拟")?R.drawable.grade0:x.difficulty.equals("险境模拟")?R.drawable.grade1:x.difficulty.equals("绝境模拟")?R.drawable.grade2:x.difficulty.equals("终极模拟")?R.drawable.grade3:R.drawable.i_copy;
+        ImageView badge=new ImageView(a);badge.setImageResource(mark);if(mark==R.drawable.i_copy)badge.setColorFilter(WHITE);
+        pad(badge,11,11);row.addView(badge,dp(a,66),dp(a,66));
+        LinearLayout info=stack(a,false);TextView title=text(a,x.difficulty,16,x.color(),true);
+        title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);info.addView(title);add(info,text(a,origin+" · 同盟邀请",12,WHITE,false),-2,5);stretch(row,info);
+        if(tap!=null){row.addView(icon(R.drawable.i_next,WHITE),dp(a,24),dp(a,24));press(f,tap);}
+        row.setPadding(0,0,dp(a,14),0);add(p,f,80,16);
+    }
+    Invite pasteInvite(){
+            ClipData clip;
+            try{clip=a.getSystemService(ClipboardManager.class).getPrimaryClip();}
+            catch(SecurityException ex){toast("系统未允许读取剪贴板");return null;}
+            CharSequence text=clip!=null&&clip.getItemCount()==1?clip.getItemAt(0).getText():null;
+            Invite parsed=text==null||text.length()>320?null:Invite.parse(text.toString());
+            if(parsed==null){toast("请复制一条有效的同盟邀请或密钥");return null;}
+            return parsed;
+    }
+    void inbox(){
+        Surface s=panel("邀请收件箱");LinearLayout body=s.body;
+        LinearLayout received=stack(a,false);body.addView(received);
+        s.bind(()->{
+            Courier link=Signal.social();
+            String key=link==null?"off":System.identityHashCode(link)+"/"+link.changes;
+            if(key.equals(received.getTag()))return;
+            received.setTag(key);received.removeAllViews();
+            if(link!=null)for(Courier.Chat chat:link.chats)for(int i=chat.log.size()-1;i>=0;i--){
+                Courier.Item message=chat.log.get(i);
+                if(!message.mine&&message.invite!=null)
+                    inviteCard(received,message.invite,chat.name(),v->{message.viewed=true;link.changes++;talk.detail(message.invite);});
+            }
+        });
+        note(body,"粘贴游戏内复制的同盟邀请，核对难度和密钥。仅在你点击粘贴时读取剪贴板。",12);
+        LinearLayout result=stack(a,false);body.addView(result);
+        Runnable draw=()->{
+            result.removeAllViews();
+            if(draft==null){
+                TextView empty=text(a,"暂无本机导入",16,MID,true);empty.setGravity(Gravity.CENTER);add(result,empty,86,4);
+            }else{
+                inviteCard(result,draft,null);
+                row(result,"同盟密钥",draft.key,null);
+                row(result,"邀请原文",draft.raw,null);
+                add(result,action("复制完整邀请",MINT,INK,v->copy(draft.raw)),48,16);
+                add(result,action("仅复制密钥",0xffdce1de,INK,v->copy(draft.key)),48,8);
+            }
+        };
+        draw.run();
+        add(body,action("粘贴并解析邀请",INK,WHITE,v->{
+            Invite parsed=pasteInvite();
+            if(parsed==null)return;
+            draft=parsed;draw.run();refresh();enter(result,true,1);
+        }),48,10);
+        TextView clear=action("清除本次邀请",BG,MID,v->{draft=null;draw.run();refresh();});add(body,clear,46,6);s.bind(()->clear.setVisibility(draft==null?View.GONE:View.VISIBLE));
+        note(body,"只在本机临时保留。进入已同意的通讯后可选择发送。",8);
+    }
+    void copy(String value){
+        a.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("同盟邀请",value));
+        toast("已复制");
+    }
+}
