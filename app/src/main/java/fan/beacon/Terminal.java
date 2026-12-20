@@ -109,7 +109,7 @@ final class Terminal {
     }
     void header(Surface p,boolean intro){
         LinearLayout h=stack(a,true);h.setBackgroundColor(PAPER);h.setPadding(dp(a,gutter),0,dp(a,10),0);
-        h.addView(icon(R.drawable.i_logo,INK),dp(a,34),dp(a,36));
+        h.addView(icon(R.drawable.signal_mono,INK),dp(a,34),dp(a,36));
         LinearLayout mark=stack(a,false);mark.setPadding(dp(a,9),0,0,0);
         mark.addView(title("卫戍信标",INK));mark.addView(label("GARRISON BEACON",MID));stretch(h,mark);
         if(!intro){
@@ -119,27 +119,36 @@ final class Terminal {
         add(p.root,h,68,0);strip(p.root,LINE,1,0);
     }
     void nav(Surface s){
-        strip(s.root,LINE,1,0);
-        LinearLayout bar=stack(a,true);bar.setBackgroundColor(PAPER);
+        LinearLayout bar=stack(a,true);bar.setBackgroundColor(INK);
         String[] names={"附近","通讯","交汇","我的"};
-        int[] icons={R.drawable.i_radar,R.drawable.i_chat,R.drawable.i_time,R.drawable.i_me};
+        int[] icons={R.drawable.nav_near,R.drawable.nav_talk,R.drawable.nav_cross,R.drawable.nav_id};
         for(int i=0;i<4;i++){
             int index=i;boolean on=tab==i;
-            LinearLayout item=stack(a,false);item.setGravity(Gravity.CENTER_HORIZONTAL);
-            View top=new View(a);top.setBackgroundColor(on?BLUE:Color.TRANSPARENT);item.addView(top,dp(a,36),dp(a,4));
-            ImageView glyph=icon(icons[i],on?INK:MID);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(a,22),dp(a,22));lp.topMargin=dp(a,8);
-            item.addView(glyph,lp);TextView t=text(a,names[i],12,on?INK:MID,on);t.setGravity(Gravity.CENTER);
-            add(item,t,-2,4);
-            if(i==1)s.bind(()->{
-                Courier link=Signal.social();
-                int n=link==null?0:link.unread();
-                t.setText(n==0?"通讯":"通讯 · "+n);t.setTextColor(n>0?0xffac3600:on?INK:MID);
-            });
-            item.setSelected(on);item.setContentDescription(names[i]);press(item,v->{
+            int color=on?0xff0b2626:0xffd6e2e0;
+            if(i>0&&i!=tab&&i-1!=tab){
+                View rule=new View(a);rule.setBackgroundColor(0xff425051);bar.addView(rule,dp(a,1),dp(a,32));
+            }
+            FrameLayout target=new FrameLayout(a);
+            if(on)target.setBackgroundResource(R.drawable.nav_selected);
+            LinearLayout group=stack(a,false);group.setGravity(Gravity.CENTER);
+            ImageView glyph=icon(icons[i],color);group.addView(glyph,dp(a,25),dp(a,25));
+            TextView t=text(a,names[i],13,color,true);t.setGravity(Gravity.CENTER);t.setLetterSpacing(.09f);
+            add(group,t,-2,3);target.addView(group,-1,-1);
+            if(i==1){
+                TextView badge=text(a,"",11,WHITE,true);badge.setGravity(Gravity.CENTER);
+                badge.setBackgroundColor(0xffc43e21);badge.setMinWidth(dp(a,17));pad(badge,3,0);
+                FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-2,dp(a,17),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+                pos.topMargin=dp(a,5);badge.setTranslationX(dp(a,16));target.addView(badge,pos);
+                s.bind(()->{
+                    Courier link=Signal.social();int n=link==null?0:link.unread();
+                    badge.setVisibility(n==0?View.GONE:View.VISIBLE);badge.setText(n>99?"99+":Integer.toString(n));
+                    target.setContentDescription(n==0?"通讯":"通讯，"+n+" 条未读");
+                });
+            }else target.setContentDescription(names[i]);
+            target.setSelected(on);press(target,v->{
                 if(tab!=index)page(index);else s.scroll.smoothScrollTo(0,0);
             });
-            bar.addView(item,new LinearLayout.LayoutParams(0,-1,1));
+            bar.addView(target,new LinearLayout.LayoutParams(0,-1,1));
         }
         add(s.root,bar,66,0);
     }
@@ -360,7 +369,7 @@ final class Terminal {
     void profile(LinearLayout p,boolean interactive){
         FrameLayout f=new FrameLayout(a);f.addView(new Art.Pattern(a,0),-1,-1);
         LinearLayout wrap=stack(a,true);pad(wrap,16,0);f.addView(wrap,-1,-1);
-        wrap.addView(icon(R.drawable.i_logo,MINT),dp(a,52),dp(a,52));
+        wrap.addView(icon(R.drawable.signal_mono,MINT),dp(a,52),dp(a,52));
         LinearLayout info=stack(a,false);pad(info,12,0);info.addView(label("BEACON / "+local,MINT));
         add(info,title(prefs.getString("name","匿名博士"),WHITE),-2,6);
         add(info,text(a,prefs.getString("bio","随时欢迎组队"),12,0xffd3e0dd,false),-2,5);stretch(wrap,info);
@@ -427,7 +436,7 @@ final class Terminal {
             if(Signal.instance!=null&&Signal.instance.pinned())Signal.instance.togglePin();
             a.startActivity(new Intent(a,Range.class));
         });
-        note(p,"卫戍信标  /  0.14    ·    非官方同人应用",21);
+        note(p,"卫戍信标  /  0.15    ·    非官方同人应用",21);
     }
     void permissions(){
         Surface s=panel("权限配置");note(s.body,"点击对应项目配置系统权限，可随时撤回。",0);grants(s,s.body,true);

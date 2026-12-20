@@ -13,7 +13,7 @@
         <package android:name="com.hypergryph.arknights"/>
         <package android:name="com.hypergryph.arknights.bilibili"/>
     </queries>
-    <application android:allowBackup="false" android:label="卫戍信标" android:icon="@drawable/beacon" android:theme="@style/Terminal">
+    <application android:allowBackup="false" android:label="卫戍信标" android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher" android:theme="@style/Terminal">
         <activity android:name=".Home" android:screenOrientation="portrait" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

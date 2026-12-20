@@ -2,11 +2,19 @@
 
 和附近的博士约一局卫戍协议。两台 Android 手机开启蓝牙发现后，就可以在《明日方舟》上方的悬浮窗里打招呼、商量难度、交换同盟密钥。
 
-**[下载 v0.14 测试版 APK](https://github.com/IceFishhh/Garrison-Beacon/releases/download/v0.14/Garrison-Beacon-v0.14.apk)**　·　[使用说明](docs/guide.md)　·　[构建与测试](docs/development.md)　·　[反馈问题](https://github.com/IceFishhh/Garrison-Beacon/issues)
+**[下载 v0.15 测试版 APK](https://github.com/IceFishhh/Garrison-Beacon/releases/download/v0.15/Garrison-Beacon-v0.15.apk)**　·　[使用说明](docs/guide.md)　·　[构建与测试](docs/development.md)　·　[反馈问题](https://github.com/IceFishhh/Garrison-Beacon/issues)
 
 Android 12 及以上 · 约 44.7 MB · 免注册 · 非官方公益同人项目
 
-![悬浮窗首页、预设短语、难度选择和邀请回执](docs/overlay.png)
+![卫戍信标的附近、通讯、交汇和我的四个页面](docs/navigation.png)
+
+## 游戏里的悬浮窗
+
+按住标题栏拖动，松手就能停在不挡操作的位置。轻点首页左上角、标题文字或右侧减号即可收起。子页面的左箭头返回上一级，点标题仍可直接收起。
+
+收起的信标可以拖到任一侧吸附。轻点标签重新展开，或拖到另一侧再打开。扫描图标只在轻点时进入识别页面。
+
+![收起、展开、拖动和重新定位的悬浮窗](docs/overlay.png)
 
 ## 第一次组队
 

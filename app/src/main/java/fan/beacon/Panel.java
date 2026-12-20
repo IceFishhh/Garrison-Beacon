@@ -16,6 +16,7 @@ final class Panel {
     private LinearLayout root;
     private TextView count;
     private boolean right;
+    private int savedX=-1,savedY;
     private int shown;
     private Dock dock;
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -32,7 +33,8 @@ final class Panel {
             else if(count!=null){
                 boolean news=link!=null&&link.unread()>0;
                 count.setText(String.valueOf(Signal.count()));
-                count.setBackgroundColor(news?0xffd74324:MINT);count.setTextColor(news?WHITE:INK);
+                count.setTextColor(news?0xffff895e:MINT);
+                root.getChildAt(0).setContentDescription("展开信标，附近 "+Signal.count()+" 位"+(news?"，有新消息":"")+"，可拖动吸附");
             }
             handler.postDelayed(this,900);
         }
@@ -55,26 +57,30 @@ final class Panel {
         if(!root.isAttachedToWindow())return "等待挂载";
         return root.getWindowVisibility()==View.VISIBLE && root.isShown()?"已挂载":"已挂载 · 窗口不可见";
     }
-    void resetPosition(){right=false;lp.x=dp(c,8);lp.y=dp(c,68);layout();}
+    void resetPosition(){savedX=-1;right=false;lp.x=dp(c,8);lp.y=dp(c,68);layout();}
     private void fit(){
-        Rect bounds=wm.getCurrentWindowMetrics().getBounds();
+        WindowMetrics metrics=wm.getCurrentWindowMetrics();
+        Rect bounds=metrics.getBounds();
         screenWidth=bounds.width();screenHeight=bounds.height();
-        int width=Math.min(dp(c,expanded?354:108),screenWidth);
+        Insets inset=metrics.getWindowInsets().getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+        int usableWidth=screenWidth-inset.left-inset.right,usableHeight=screenHeight-inset.top-inset.bottom;
+        int width=Math.min(dp(c,expanded?354:112),usableWidth);
         if(expanded&&dock!=null){
-            int available=Math.max(dp(c,90),Math.min(dp(c,214),screenHeight-dp(c,108)));
+            int available=Math.max(dp(c,90),Math.min(dp(c,214),usableHeight-dp(c,42)));
             ViewGroup.LayoutParams body=dock.scroll.getLayoutParams();
             if(body.height!=available){body.height=available;dock.scroll.setLayoutParams(body);}
         }
         lp.width=width;
-        if(right)lp.x=screenWidth-width-dp(c,8);
-        lp.x=Math.max(0,Math.min(lp.x,screenWidth-width));
-        lp.y=Math.max(0,Math.min(lp.y,screenHeight-dp(c,expanded?272:60)));
+        if(right)lp.x=usableWidth-width-dp(c,8);
+        lp.x=Math.max(0,Math.min(lp.x,usableWidth-width));
+        int height=expanded&&dock!=null?dp(c,42)+dock.scroll.getLayoutParams().height:dp(c,46);
+        lp.y=Math.max(0,Math.min(lp.y,usableHeight-height));
     }
     boolean show(){
         if(root!=null){
             if(root.isAttachedToWindow()){
                 Rect area=wm.getCurrentWindowMetrics().getBounds();
-                if(screenWidth!=area.width()||screenHeight!=area.height())layout();
+                if(screenWidth!=area.width()||screenHeight!=area.height()){savedX=-1;layout();}
                 return root!=null;
             }
             if(SystemClock.elapsedRealtime()-added<2000)return true;
@@ -95,36 +101,69 @@ final class Panel {
         if(root==null||!root.isAttachedToWindow())return;
         try{fit();wm.updateViewLayout(root,lp);}catch(RuntimeException e){hide();}
     }
+    // Cancel the child's click as soon as the gesture becomes a drag, even
+    // when the window is already against the screen edge.
+    final class Handle extends LinearLayout {
+        final int slop=ViewConfiguration.get(c).getScaledTouchSlop();
+        float downX,downY;
+        int startX,startY;
+        boolean moved,cancelled;
+        Handle(){super(Panel.this.c);setOrientation(HORIZONTAL);setGravity(Gravity.CENTER_VERTICAL);}
+        private void cancelPress(MotionEvent event){
+            MotionEvent cancel=MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);cancel.recycle();
+        }
+        @Override public boolean dispatchTouchEvent(MotionEvent event){
+            int action=event.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN){
+                downX=event.getRawX();downY=event.getRawY();startX=lp.x;startY=lp.y;
+                moved=cancelled=false;
+                super.dispatchTouchEvent(event);return true;
+            }
+            if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_CANCEL){
+                cancelPress(event);cancelled=true;return true;
+            }
+            if(cancelled||root==null)return true;
+            float dx=event.getRawX()-downX,dy=event.getRawY()-downY;
+            if(!moved&&dx*dx+dy*dy>slop*slop){
+                moved=true;cancelPress(event);right=false;savedX=-1;
+            }
+            if(!moved){super.dispatchTouchEvent(event);return true;}
+            lp.x=startX+Math.round(dx);lp.y=startY+Math.round(dy);
+            if(action==MotionEvent.ACTION_UP&&!expanded){
+                right=event.getRawX()>=screenWidth/2f;lp.x=dp(c,8);
+            }
+            Panel.this.layout();return true;
+        }
+    }
     void build(boolean open){
-        expanded=open;root.removeAllViews();dock=null;pad(root,0,0);
+        if(root==null)return;
+        if(!open&&expanded&&dock!=null){
+            savedX=lp.x;savedY=lp.y;
+            right=lp.x+lp.width/2>=screenWidth/2;lp.x=dp(c,8);
+        }else if(open&&savedX>=0){
+            right=false;lp.x=savedX;lp.y=savedY;
+        }
+        expanded=open;root.removeAllViews();dock=null;count=null;pad(root,0,0);
         lp.flags=WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
         root.setBackgroundColor(0xff161d1e);
         if(!open){
-            LinearLayout tag=stack(c,true);tag.setGravity(Gravity.CENTER_VERTICAL);
-            tag.setBackground(Art.outline(0xff182123,0xff77938d,dp(c,1)));
-            View stripe=new View(c);stripe.setBackgroundColor(MINT);tag.addView(stripe,dp(c,4),-1);
-            ImageView logo=Dock.icon(c,R.drawable.i_logo,MINT);pad(logo,5,0);tag.addView(logo,dp(c,34),dp(c,26));
-            tag.addView(text(c,"信标",15,WHITE,true));
-            count=text(c,String.valueOf(Signal.count()),13,INK,true);
-            count.setBackgroundColor(MINT);count.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams badge=new LinearLayout.LayoutParams(dp(c,22),dp(c,22));
-            badge.leftMargin=dp(c,6);tag.addView(count,badge);
+            Handle tag=new Handle();
+            tag.setBackgroundResource(R.drawable.signal_tag);
+            ImageView logo=new ImageView(c);logo.setImageResource(R.drawable.signal_mark);
+            LinearLayout.LayoutParams mark=new LinearLayout.LayoutParams(dp(c,32),dp(c,32));
+            mark.leftMargin=dp(c,7);tag.addView(logo,mark);
+            LinearLayout word=stack(c,false);word.setGravity(Gravity.CENTER);
+            word.addView(text(c,"信标",14,WHITE,true));
+            TextView en=text(c,"BEACON",8,0xffa0c0b9,true);
+            en.setTypeface(c.getResources().getFont(R.font.bender));word.addView(en);
+            tag.addView(word,dp(c,38),-2);
+            count=text(c,String.valueOf(Signal.count()),20,MINT,true);
+            count.setTypeface(c.getResources().getFont(R.font.bender));count.setGravity(Gravity.CENTER);
+            count.setSingleLine();count.setAutoSizeTextTypeUniformWithConfiguration(11,20,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            tag.addView(count,dp(c,32),dp(c,32));
             tag.setContentDescription("展开信标，可拖动吸附");Art.press(tag,v->build(true));
-            tag.setOnTouchListener(new View.OnTouchListener(){
-                float x,y;int left,top;boolean moved;
-                public boolean onTouch(View v,MotionEvent e){
-                    switch(e.getActionMasked()){
-                        case MotionEvent.ACTION_DOWN:x=e.getRawX();y=e.getRawY();left=lp.x;top=lp.y;moved=false;return true;
-                        case MotionEvent.ACTION_MOVE:
-                            float dx=e.getRawX()-x,dy=e.getRawY()-y;
-                            if(Math.hypot(dx,dy)>dp(c,6))moved=true;
-                            if(moved){right=false;lp.x=Math.max(0,left+(int)dx);lp.y=Math.max(0,top+(int)dy);layout();}return true;
-                        case MotionEvent.ACTION_UP:if(!moved)v.performClick();
-                            else{right=e.getRawX()>screenWidth/2f;lp.x=dp(c,8);layout();}return true;
-                        default:return true;
-                    }
-                }
-            });
             add(root,tag,46,0);layout();return;
         }
         dock=new Dock(this,c,root);layout();

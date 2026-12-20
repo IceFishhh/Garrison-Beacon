@@ -29,15 +29,19 @@ final class Dock {
 
     Dock(Panel host,Context context,LinearLayout parent){
         owner=host;c=context;root=parent;
-        LinearLayout head=stack(c,true);
+        LinearLayout head=owner.new Handle();
         head.setGravity(Gravity.CENTER_VERTICAL);
         mark=icon(c,R.drawable.i_logo,MINT);pad(mark,9,0);
         head.addView(mark,dp(c,42),dp(c,40));
         caption=text(c,"",15,WHITE,true);caption.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         caption.setSingleLine();caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
         caption.setMinHeight(dp(c,42));stretch(head,caption);
-        View.OnClickListener back=v->{if(!history.isEmpty()){screen=history.pop();paint();}};
-        Art.press(mark,back);Art.press(caption,back);
+        Art.press(mark,v->{
+            if(history.isEmpty())owner.build(false);
+            else{screen=history.pop();paint();}
+        });
+        Art.press(caption,v->owner.build(false));
+        Art.press(head,v->owner.build(false));
         scan=icon(c,R.drawable.i_scan,MINT);pad(scan,11,10);
         scan.setContentDescription("单次识别游戏主页");Art.press(scan,v->open(this::identify));
         head.addView(scan,dp(c,44),dp(c,42));
@@ -51,7 +55,8 @@ final class Dock {
     }
     void title(String s){boolean home=history.isEmpty();
         caption.setText(s);mark.setImageResource(home?R.drawable.i_logo:R.drawable.i_next);
-        mark.setRotation(home?0:180);mark.setContentDescription(home?"卫戍信标":"返回上一级");
+        mark.setRotation(home?0:180);mark.setContentDescription(home?"收起信标，可拖动":"返回上一级");
+        caption.setContentDescription((home?"卫戍信标":s)+"，轻点收起，拖动移动");
         scan.setVisibility(home?View.VISIBLE:View.GONE);}
     void open(Runnable child){history.push(screen);screen=child;paint();}
     String key(){

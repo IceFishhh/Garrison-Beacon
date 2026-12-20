@@ -65,7 +65,7 @@ public final class Signal extends Service {
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Home.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,Signal.class).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent pin=PendingIntent.getService(this,2,new Intent(this,Signal.class).setAction(PIN),PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this,"signal").setSmallIcon(R.drawable.beacon)
+        return new Notification.Builder(this,"signal").setSmallIcon(R.drawable.signal_mono)
             .setContentTitle("卫戍信标 · "+modes[mode]).setContentText(summary).setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open)
             .setStyle(new Notification.BigTextStyle().bigText(summary))

@@ -17,7 +17,7 @@ try {
     $out="build/tmp-"+[guid]::NewGuid().ToString('N').Substring(0,8)
     New-Item -ItemType Directory -Force "$out/classes","$out/gen" | Out-Null
     Invoke-BuildStep "$tools/aapt2.exe" @("compile","--dir","$src/res","-o","$out/res.zip")
-    Invoke-BuildStep "$tools/aapt2.exe" @("link","-I",$android,"--manifest","$src/AndroidManifest.xml","--java","$out/gen","--min-sdk-version","31","--target-sdk-version","36","--version-code","14","--version-name","0.14-profile","-A","$src/assets","-o","$out/base.apk","$out/res.zip")
+    Invoke-BuildStep "$tools/aapt2.exe" @("link","-I",$android,"--manifest","$src/AndroidManifest.xml","--java","$out/gen","--min-sdk-version","31","--target-sdk-version","36","--version-code","15","--version-name","0.15-terminal","-A","$src/assets","-o","$out/base.apk","$out/res.zip")
     $files=(Get-ChildItem "$src/java","$out/gen" -Filter *.java -Recurse).FullName
     Invoke-BuildStep "$Jdk/bin/javac.exe" (@("-encoding","UTF-8","-source","11","-target","11","-Xlint:-options","-classpath","$android;ocr/classes.jar","-d","$out/classes")+$files)
     Invoke-BuildStep "$Jdk/bin/jar.exe" @("cf","$out/code.jar","-C","$out/classes",".")

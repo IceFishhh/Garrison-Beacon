@@ -26,7 +26,7 @@ public final class FrameService extends Service {
         try{
             getSystemService(NotificationManager.class).createNotificationChannel(
                 new NotificationChannel("frame","单次主页识别",NotificationManager.IMPORTANCE_LOW));
-            startForeground(82,new Notification.Builder(this,"frame").setSmallIcon(R.drawable.beacon)
+            startForeground(82,new Notification.Builder(this,"frame").setSmallIcon(R.drawable.signal_mono)
                 .setContentTitle("卫戍信标 · 仅识别一次").setContentText("获取一帧后立即停止").build(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
             Intent grant=i.getParcelableExtra("grant");
