@@ -62,7 +62,7 @@ final class Dock {
     String key(){
         Courier link=Signal.social();
         StringBuilder available=new StringBuilder();
-        if(link!=null)for(Peers.Seen peer:Signal.nearby())available.append('/').append(peer.number).append(peer.quiet).append(link.canAsk(peer));
+        if(link!=null)for(Peers.Seen peer:Signal.nearby())available.append('/').append(peer.number).append(peer.quiet).append(peer.route()).append(link.canAsk(peer));
         return (link==null?"-":System.identityHashCode(link)+"/"+link.changes)+available+"/"+Signal.count()+"/"+Signal.players()+"/"+Signal.scanning()+Signal.discovering();
     }
     void refresh(){
@@ -187,7 +187,7 @@ final class Dock {
         int n=0;
         for(Peers.Seen item:nearby)if(link.canAsk(item)){
             if(item.quiet)n++;
-            option((item.quiet?"免打扰 · 申请通讯":"快捷交流")+"  /  匿名博士 "+item.number,()->connect(link,item,false));
+            option((item.port==0?"Wi-Fi · ":"")+(item.quiet?"免打扰 · 申请通讯":"快捷交流")+"  /  匿名博士 "+item.number,()->connect(link,item,false));
         }
         if(n>0)option("向全部 "+n+" 位免打扰博士申请",()->{for(Peers.Seen item:nearby)if(link.needsRequest(item))link.ask(item);paint();});
         if(body.getChildCount()==0)info("暂未发现可通讯的博士，请确认对方已开启发现。");
@@ -202,6 +202,7 @@ final class Dock {
             info(chat.code);
             pair("无法核对",()->{chat.confirm(false);paint();},"全部一致",()->{chat.confirm(true);paint();});return;
         }
+        if(chat.viaWifi()&&!chat.closed)info("Wi-Fi Aware 直连");
         if(chat.showCode())info("供对方当面核对  /  "+chat.code);
         if(Courier.IN.equals(chat.state)){
             info("对方希望与你交换快捷短语和邀请。");
@@ -267,7 +268,7 @@ final class Dock {
             for(Chat chat:link.chats)if(!chat.closed)
                 option(chat.name()+"  /  "+(chat.open()?"发出邀请":chat.status()),()->pending(chat,true));
             for(Peers.Seen peer:Signal.nearby())if(link.canAsk(peer))
-                option("匿名博士 "+peer.number+"  /  "+(peer.quiet?"免打扰 · 申请通讯":"发出邀请"),()->connect(link,peer,true));
+                option((peer.port==0?"Wi-Fi · ":"")+"匿名博士 "+peer.number+"  /  "+(peer.quiet?"免打扰 · 申请通讯":"发出邀请"),()->connect(link,peer,true));
         }
         if(body.getChildCount()==1)info("暂无可邀请的博士，请确认双方已开启发现。");
     }

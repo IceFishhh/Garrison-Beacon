@@ -18,7 +18,8 @@ final class Courier {
     final Peers peers;
     final Book book;
     final ArrayList<Chat> chats=new ArrayList<>();
-    private final Set<BluetoothSocket> sockets=ConcurrentHashMap.newKeySet();
+    WifiLinks wifi;
+    private final Set<Link> sockets=ConcurrentHashMap.newKeySet();
     Channel.Identity identity;
     private BluetoothServerSocket server;
     private int generation;
@@ -26,8 +27,8 @@ final class Courier {
     private boolean starting,failed;
     int changes;
     String issue="";
-    private final Alerts alerts;
-    Courier(Peers p,Runnable boost,Book store,Alerts alerts){this.alerts=alerts;book=store;peers=p;rescan=boost;}
+    private final Runnable onInvite;
+    Courier(Peers p,Runnable boost,Book store,Runnable onInvite){this.onInvite=onInvite;book=store;peers=p;rescan=boost;}
     static void close(Closeable item){if(item!=null)try{item.close();}catch(Exception ignored){}}
     boolean ready(){return server!=null&&identity!=null;}
     int port(){return server.getPsm();}
@@ -61,7 +62,7 @@ final class Courier {
             BluetoothSocket socket=srv.accept();
             main.post(()->{
                 if(generation!=epoch||sockets.size()>=12){close(socket);return;}
-                connect(socket,null);
+                connect(new Link(socket),null);
             });
         }}catch(Exception ex){main.post(()->{
             if(generation==epoch){issue="通讯通道中断，请重新开启发现";failed=true;rotate();}
@@ -78,7 +79,7 @@ final class Courier {
         rotate();failed=false;issue="";
         for(Chat chat:chats){chat.finish("发现已停止");chat.log.clear();}
         chats.clear();
-        for(BluetoothSocket socket:sockets)close(socket);
+        for(Link socket:sockets)close(socket);
         sockets.clear();
     }
     Chat chat(Peers.Seen p){
@@ -89,7 +90,7 @@ final class Courier {
     int unread(){int n=0;for(Chat c:chats)if(c.unread)n++;return n;}
     boolean canAsk(Peers.Seen p){
         Chat existing=chat(p);
-        return ready()&&p.port>0&&peers.snapshot().contains(p)&&(existing==null||existing.retryable());
+        return ready()&&p.reachable()&&peers.snapshot().contains(p)&&(existing==null||existing.retryable());
     }
     boolean needsRequest(Peers.Seen peer){return peer.quiet&&canAsk(peer);}
     void policyChanged(){
@@ -110,12 +111,21 @@ final class Courier {
         if(old!=null)chats.remove(old);
         Chat chat=new Chat(p,DIAL);chats.add(0,chat);changes++;
         try{
-            BluetoothSocket socket=((BluetoothDevice)p.source).createInsecureL2capChannel(p.port);
-            chat.socket=socket;
             chat.code=Peers.display(identity.id);
-            connect(socket,chat);
+            if(wifi!=null&&p.useWifi(wifi.preferred()))wifi.dial(p,chat);
+            else if(!tryBluetooth(chat))chat.finish("附近通道已不可用");
         }catch(Exception e){chat.finish("无法连接");}
         trim();return chat;
+    }
+    boolean tryBluetooth(Chat chat){
+        Peers.Seen p=chat.peer;
+        if(chat.closed||!ready()||!DIAL.equals(chat.state)||p.port<=0
+            ||peers.find(p.token,SystemClock.elapsedRealtime())!=p)return false;
+        try{
+            Link socket=new Link(((BluetoothDevice)p.source).createInsecureL2capChannel(p.port));
+            chat.cancelDial=null;chat.socket=socket;changes++;connect(socket,chat);
+            return true;
+        }catch(Exception e){return false;}
     }
     private void trim(){
         for(int i=chats.size()-1;i>=0&&chats.size()>32;i--)if(chats.get(i).closed)chats.remove(i);
@@ -123,11 +133,11 @@ final class Courier {
     // Only the TLS worker waits. Resolve the presented client certificate against
     // live observations on the main thread, never a stale snapshot from accept().
     private final class Incoming implements Channel.PinCheck {
-        final BluetoothSocket socket;
+        final Link socket;
         final Channel.Identity own;
         Peers.Seen observed;
         Chat check;
-        Incoming(BluetoothSocket s,Channel.Identity id){socket=s;own=id;}
+        Incoming(Link s,Channel.Identity id){socket=s;own=id;}
         public boolean matches(byte[] token)throws Exception{
             if(Arrays.equals(token,own.id))return false;
             long start=SystemClock.elapsedRealtime();
@@ -140,6 +150,10 @@ final class Courier {
                     if(identity!=own||!sockets.contains(socket)||!socket.isConnected()||
                         now-start>=55000||(check!=null&&check.closed)){
                         result.complete(false);return;
+                    }
+                    if(socket.wifiPeer!=null){
+                        if(Arrays.equals(socket.wifiPeer,token))observed=peers.wifi(token,now);
+                        result.complete(observed!=null);return;
                     }
                     Peers.Seen found=peers.find(token,now);
                     if(found!=null||(check!=null&&check.confirmed)){
@@ -171,7 +185,14 @@ final class Courier {
                 check.finish("核对未完成");
         }
     }
-    private void connect(BluetoothSocket socket,Chat outgoing){
+    void connectedWifi(Link link,Chat outgoing){
+        if(!ready()||sockets.size()>=12||(outgoing!=null&&outgoing.closed)){
+            close(link);if(outgoing!=null)outgoing.finish("Wi-Fi 通讯已取消");return;
+        }
+        if(outgoing!=null){outgoing.cancelDial=null;outgoing.socket=link;}
+        connect(link,outgoing);
+    }
+    private void connect(Link socket,Chat outgoing){
         sockets.add(socket);
         Channel.Identity own=identity;
         AtomicBoolean pending=new AtomicBoolean(true);
@@ -214,7 +235,7 @@ final class Courier {
             }
         });
     }
-    private Chat accept(BluetoothSocket socket,Channel tls,Incoming incoming){
+    private Chat accept(Link socket,Channel tls,Incoming incoming){
         Channel.Identity own=incoming.own;
         if(identity!=own||!sockets.contains(socket))return null;
         Peers.Seen peer=incoming.observed;
@@ -261,7 +282,9 @@ final class Courier {
         final Bond bond=new Bond(this,book);
         final List<Item> log=new ArrayList<>();
         String state;
-        BluetoothSocket socket;
+        Link socket;
+        Runnable cancelDial;
+        boolean viaWifi(){return cancelDial!=null||socket!=null&&socket.wifiPeer!=null;}
         Channel channel;
         boolean closed,unread,rejected;
         long ended;
@@ -274,7 +297,7 @@ final class Courier {
         void later(Runnable r,int delay){main.postDelayed(r,delay);}
         String name(){return bond.card!=null?bond.card.name():String.format(Locale.ROOT,"匿名博士 %02d",peer.number);}
         boolean request(){return IN.equals(state)||CHECK.equals(state);}
-        boolean showCode(){return DIAL.equals(state)||OUT.equals(state);}
+        boolean showCode(){return !viaWifi()&&(DIAL.equals(state)||OUT.equals(state));}
         void confirm(boolean same){
             if(!CHECK.equals(state)||closed)return;
             if(!same){rejected=true;finish("已拒绝核对");return;}
@@ -287,6 +310,7 @@ final class Courier {
             if(closed)return;
             bond.reset("");closed=true;state=result;ended=SystemClock.elapsedRealtime();unread=false;changes++;
             if(pending!=null)pending.delivery="未确认送达";
+            if(cancelDial!=null){cancelDial.run();cancelDial=null;}
             pending=null;close(socket);queue.clear();
         }
         void respond(boolean yes){
@@ -354,7 +378,7 @@ final class Courier {
                 }
                 if(text!=null){
                     append(new Item(text,invite,false));unread=true;write(new byte[]{ACK,data[1]});
-                    if(invite!=null)alerts.invited();
+                    if(invite!=null)onInvite.run();
                     return true;
                 }
             }

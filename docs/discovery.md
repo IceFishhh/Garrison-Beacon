@@ -1,6 +1,6 @@
 # 卫戍信标 · 附近发现方案评估
 
-v0.20 使用低功耗蓝牙（BLE）发现和蓝牙直连，可选 Wi-Fi Aware 辅助搜寻。其余方案仅供评估。目标场景为同一教室、同一节车厢内大约 5～30 米的玩家。
+v0.21 使用低功耗蓝牙（BLE）发现和蓝牙直连，可选 Wi-Fi Aware 辅助搜寻及独立数据通道。其余方案仅供评估。目标场景为同一教室、同一节车厢内大约 5～30 米的玩家。
 
 ## 当前三档
 
@@ -20,11 +20,11 @@ v0.20 使用低功耗蓝牙（BLE）发现和蓝牙直连，可选 Wi-Fi Aware �
 
 ## 可选补充方案
 
-### 1. Wi-Fi Aware 辅助发现（实验）
+### 1. Wi-Fi Aware 发现与通讯（实验）
 
-双方都支持、允许并开启后，发布与订阅同一个服务。检测到约定的版本标记时，可短暂加快蓝牙扫描。无需同一热点或自建服务器。此项会增加无线电活动，默认关闭。仅蓝牙信号符合所选范围时才计入人数。
+双方都支持、允许并开启后，发布与订阅同一个服务。检测到约定的版本标记时，可短暂加快蓝牙扫描。无需同一热点或自建服务器。此项会增加无线电活动，默认关闭。仅启用辅助模式时，仍按蓝牙范围筛选人数。
 
-当前只使用发现接口，未接入 Wi-Fi 数据通道。Android 13 及以上声明附近 Wi-Fi 设备权限及 Wi-Fi 状态读写权限。Android 12 仅使用蓝牙，无需定位。参见 [Wi-Fi Aware 说明](https://developer.android.com/develop/connectivity/wifi/wifi-aware) 与 [WifiAwareManager](https://developer.android.com/reference/android/net/wifi/aware/WifiAwareManager)。
+双方单独开启 Wi-Fi 直连后，允许仅使用 Aware 信号发现和通讯，不受蓝牙档位影响。应用仍需要本机蓝牙服务运行。新增 INTERNET、ACCESS_NETWORK_STATE、CHANGE_NETWORK_STATE 以建立本地数据通道。Android 13 及以上声明附近 Wi-Fi 设备权限及 Wi-Fi 状态读写权限。Android 12 仅使用蓝牙，无需定位。参见 [Wi-Fi Aware 说明](https://developer.android.com/develop/connectivity/wifi/wifi-aware) 与 [WifiAwareManager](https://developer.android.com/reference/android/net/wifi/aware/WifiAwareManager)。
 
 ### 2. 同一局域网，适合宿舍或活动场地
 

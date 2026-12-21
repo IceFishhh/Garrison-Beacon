@@ -29,7 +29,7 @@ final class Radio {
     Radio(Signal service,Alerts alerts) {
         this.alerts=alerts;this.service=service;
         BluetoothManager manager=service.getSystemService(BluetoothManager.class);
-        courier=new Courier(peers,this::boost,Book.get(service),alerts);
+        courier=new Courier(peers,this::boost,Book.get(service),alerts::invited);
         adapter=manager==null?null:manager.getAdapter();
     }
     private final ArrayDeque<Long> starts=new ArrayDeque<>();

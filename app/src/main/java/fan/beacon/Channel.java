@@ -1,6 +1,5 @@
 package fan.beacon;
 
-import android.bluetooth.BluetoothSocket;
 import android.security.keystore.*;
 import java.io.*;
 import java.net.Socket;
@@ -64,7 +63,7 @@ final class Channel {
     final byte[] remote;
     final boolean contacts;
     interface PinCheck {boolean matches(byte[] id)throws Exception;}
-    Channel(BluetoothSocket socket,Identity identity,boolean client,PinCheck pin) throws Exception {
+    Channel(Link socket,Identity identity,boolean client,PinCheck pin) throws Exception {
         input=socket.getInputStream();output=socket.getOutputStream();
         X509TrustManager trust=new X509TrustManager(){
             public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}

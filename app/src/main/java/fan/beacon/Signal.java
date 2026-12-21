@@ -36,7 +36,9 @@ public final class Signal extends Service {
         if(!Aware.supported(c))return "仅蓝牙 · "+(Build.VERSION.SDK_INT<33?"需 Android 13+":"设备未报告支持");
         if(!Aware.enabled(c))return "仅蓝牙 · 辅助发现未开启";
         if(!Aware.granted(c))return "仅蓝牙 · 未授权";
-        return instance==null?"辅助已开启 · 等待发现":instance.aware.status();
+        if(instance==null)return "未启动 · 请在首页开启发现";
+        if(!instance.radio.enabled())return "等待蓝牙发现启动";
+        return instance.aware.status();
     }
     private Aware aware;
     private Radio radio;
@@ -104,7 +106,7 @@ public final class Signal extends Service {
         super.onCreate();
         alerts=new Alerts(this);
         radio=new Radio(this,alerts);
-        aware=new Aware(this,radio.policy);
+        aware=new Aware(this,radio);
         getSystemService(NotificationManager.class).createNotificationChannel(
             new NotificationChannel("signal","信标运行状态",NotificationManager.IMPORTANCE_LOW));
         panel=new Panel(this);
@@ -148,7 +150,7 @@ public final class Signal extends Service {
             playing=game.current(Signal.this,usage&&awake);
             boolean wanted=mode!=1||playing;
             radio.run(wanted,playing,awake,SystemClock.elapsedRealtime());
-            aware.update(wanted&&radio.active(),awake,SystemClock.elapsedRealtime());
+            aware.update(wanted&&radio.enabled(),awake,playing,SystemClock.elapsedRealtime());
             if(!awake||Role.capturing)alerts.hide();
             boolean authorized=Settings.canDrawOverlays(Signal.this);
             if(!authorized||!awake)pinnedUntil=0;

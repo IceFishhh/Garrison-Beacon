@@ -67,14 +67,14 @@ final class Talk {
             java.util.List<Peers.Seen> nearby=Signal.nearby();
             StringBuilder key=new StringBuilder().append(System.identityHashCode(link));
             if(link!=null)key.append('/').append(link.changes);
-            for(Peers.Seen peer:nearby)key.append('/').append(peer.number).append(peer.quiet).append(link.canAsk(peer));
+            for(Peers.Seen peer:nearby)key.append('/').append(peer.number).append(peer.quiet).append(peer.route()).append(link.canAsk(peer));
             if(key.toString().equals(p.getTag()))return;
             p.setTag(key.toString());p.removeAllViews();
             if(link!=null){
                 for(Chat c:link.chats)if(!c.closed)
                     t.row(p,c.name(),c.open()?"发送同盟邀请":c.status(),v->room(link,c,true));
                 for(Peers.Seen peer:nearby)if(link.canAsk(peer))
-                    t.row(p,"匿名博士 "+peer.number,peer.quiet?"免打扰 · 申请通讯":"发送同盟邀请",v->{
+                    t.row(p,"匿名博士 "+peer.number,(peer.port==0?"Wi-Fi · ":"")+(peer.quiet?"免打扰 · 申请通讯":"发送同盟邀请"),v->{
                         Chat chat=link.ask(peer);
                         if(chat!=null)room(link,chat,true);else t.toast("暂时无法连接");
                     });
@@ -92,7 +92,7 @@ final class Talk {
             if(c.unread){c.unread=false;link.changes++;}
             p.setTag(link.changes+"/"+c.state+"/"+(t.draft==null?0:System.identityHashCode(t.draft)));p.removeAllViews();
             s.caption.setText(c.name());
-            t.heading(p,c.open()&&c.bond.card!=null&&c.bond.card.friend?"好友通讯":c.status(),"LOCAL LINK");
+            t.heading(p,c.open()&&c.bond.card!=null&&c.bond.card.friend?"好友通讯":c.status(),c.viaWifi()?"WI-FI AWARE":"BLUETOOTH");
             if(CHECK.equals(c.state)){
                 t.note(p,"未收到申请方广播。请当面比对申请页面上的全部字符。无法确认时请拒绝。",16);
                 t.heading(p,c.code,"BEACON ID");

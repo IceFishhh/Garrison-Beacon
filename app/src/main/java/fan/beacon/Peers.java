@@ -3,7 +3,7 @@ package fan.beacon;
 import java.util.*;
 
 final class Peers {
-    static final long TTL=18000;
+    static final long TTL=18000,AWARE_TTL=65000;
     static final int NEAR=0, STANDARD=1, WIDE=2;
     static final String[] ranges={"近距","标准","广域"};
     private int range=STANDARD;
@@ -15,7 +15,8 @@ final class Peers {
     void setRange(int value){
         if(range==value)return;
         range=value;
-        seen.values().removeIf(p->!accepts(p.rssi,false));
+        for(Seen p:seen.values())if(p.ble&&!accepts(p.rssi,false))p.dropBle();
+        prune();
     }
     static final class Seen {
         int number,port,rssi;
@@ -23,7 +24,16 @@ final class Peers {
         long time;
         boolean playing,quiet;
         String action(){return quiet?"申请通讯":"直接交流";}
-        Object source;
+        Object source,aware;
+        boolean ble,wifiPlaying,wifiQuiet;
+        long wifiTime;
+        boolean reachable(){return port>0||aware!=null;}
+        boolean useWifi(boolean prefer){return aware!=null&&(port==0||prefer);}
+        String route(){return aware==null?"蓝牙":port>0?"蓝牙 + Wi-Fi":"Wi-Fi Aware";}
+        void dropBle(){
+            ble=false;source=null;port=0;time=0;
+            playing=wifiPlaying;quiet=wifiQuiet;
+        }
     }
     private final Map<String,Seen> seen=new LinkedHashMap<>();
     private int sequence;
@@ -32,6 +42,34 @@ final class Peers {
         Seen p=seen.get(Arrays.toString(token));
         return p!=null&&p.port>0&&now-p.time<TTL?p:null;
     }
+    Seen wifi(byte[] token,long now){
+        Seen p=seen.get(Arrays.toString(token));
+        return p!=null&&p.aware!=null&&now-p.wifiTime<AWARE_TTL?p:null;
+    }
+    boolean receiveWifi(byte[] token,byte[] own,Object handle,long now,boolean playing,boolean quiet){
+        if(handle==null||token.length!=8||Arrays.equals(own,token))return false;
+        String key=Arrays.toString(token);
+        Seen p=seen.get(key);
+        boolean arrived=p==null;
+        for(Seen old:seen.values())if(old!=p&&handle.equals(old.aware)){
+            if(now<old.wifiTime)return false;
+            old.aware=null;arrived=false;
+        }
+        prune();
+        if(p==null){
+            if(seen.size()>=128)return false;
+            p=pending(token);seen.put(key,p);
+        }
+        if(now<p.wifiTime)return false;
+        p.aware=handle;p.wifiTime=now;p.wifiPlaying=playing;p.wifiQuiet=quiet;
+        if(!p.ble){p.playing=playing;p.quiet=quiet;}
+        return arrived;
+    }
+    void removeWifi(Object handle){
+        for(Seen p:seen.values())if(handle==null||handle.equals(p.aware))p.aware=null;
+        prune();
+    }
+    private void prune(){seen.values().removeIf(p->!p.ble&&p.aware==null);}
     Seen pending(byte[] token){
         Seen p=new Seen();p.number=++sequence;p.token=token.clone();return p;
     }
@@ -54,20 +92,21 @@ final class Peers {
         String id=id(data);
         if(id.equals(id(own))) return false;
         Seen existing=seen.get(id);
-        if(!accepts(rssi,existing!=null))return false;
+        if(!accepts(rssi,existing!=null&&existing.ble))return false;
         boolean arrived=existing==null;
         // Deduplicate a rotating token when the radio source is unchanged.
         // The opaque source is kept only until expiry, never serialized or displayed.
-        if(source!=null&&!seen.containsKey(id)){
+        if(source!=null&&(existing==null||!existing.ble)){
             for(Seen old:seen.values())if(source.equals(old.source)){
                 if(now<old.time)return false;
                 arrived=false;
             }
-            seen.values().removeIf(old->source.equals(old.source));
+            for(Seen old:seen.values())if(source.equals(old.source))old.dropBle();
+            prune();
         }
         Seen item=seen.computeIfAbsent(id,key->new Seen());
         if(now<item.time)return false;
-        item.rssi=rssi;
+        item.ble=true;item.rssi=rssi;
         if(item.number==0)item.number=++sequence;
         item.port=data.length==10?data[1]&255:0;
         item.token=Arrays.copyOfRange(data,data.length==10?2:1,data.length);
@@ -78,7 +117,13 @@ final class Peers {
         return arrived;
     }
     private String id(byte[] packet) {return Arrays.toString(Arrays.copyOfRange(packet,packet.length==10?2:1,packet.length));}
-    void expire(long now){seen.values().removeIf(item->now-item.time>=TTL);}
+    void expire(long now){
+        for(Seen p:seen.values()){
+            if(p.ble&&now-p.time>=TTL)p.dropBle();
+            if(p.aware!=null&&now-p.wifiTime>=AWARE_TTL)p.aware=null;
+        }
+        prune();
+    }
     void clear(){seen.clear();}
     int count(){return seen.size();}
     int playing(){int n=0;for(Seen s:seen.values())if(s.playing)n++;return n;}

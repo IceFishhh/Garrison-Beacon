@@ -257,7 +257,7 @@ final class Terminal {
                 for(Courier.Chat chat:link.chats)if(chat.rejected)key.append(chat.retryable());
             }
             java.util.List<Peers.Seen> peers=Signal.nearby();
-            for(Peers.Seen item:peers)key.append('/').append(item.number).append(item.playing).append(item.quiet).append(item.port);
+            for(Peers.Seen item:peers)key.append('/').append(item.number).append(item.playing).append(item.quiet).append(item.port).append(item.route());
             if(prev[0].contentEquals(key))return;
             prev[0]=key.toString();list.removeAllViews();
             if(link!=null&&link.unread()>0){
@@ -289,10 +289,10 @@ final class Terminal {
                 LinearLayout info=stack(a,false);pad(info,11,0);
                 Courier.Chat current=link==null?null:link.chat(item);
                 info.addView(text(a,current!=null&&current.open()?current.name():"匿名博士 "+String.format(Locale.ROOT,"%02d",item.number),16,colors.text,true));
-                note(info,(item.playing?"游戏中":"附近可见")+(item.quiet?"  ·  免打扰":""),4);stretch(r,info);
-                String label=item.port==0?"仅发现":current==null||current.retryable()?item.action():current.status();
+                note(info,(item.playing?"游戏中":"附近可见")+(item.aware!=null?" · "+item.route():"")+(item.quiet?"  ·  免打扰":""),4);stretch(r,info);
+                String label=!item.reachable()?"仅发现":current==null||current.retryable()?item.action():current.status();
                 TextView tag=text(a,label,12,colors.accent,true);
-                if(item.port!=0&&link!=null)press(r,v->talk.select(link,item));
+                if(item.reachable()&&link!=null)press(r,v->talk.select(link,item));
                 tag.setBackgroundColor(colors.chip);pad(tag,7,3);r.addView(tag);list.addView(r);strip(list,colors.line,1,0);
             }
         });
@@ -412,7 +412,7 @@ final class Terminal {
         });
         TextView radius=row(p,"发现范围","",v->rangeSettings());
         TextView power=row(p,"功耗模式","",v->powerSettings());
-        TextView aware=row(p,"Wi-Fi Aware 辅助发现","",v->awareSettings());
+        TextView aware=row(p,"Wi-Fi Aware 发现与通讯","",v->awareSettings());
         TextView alerts=row(p,"弹窗提醒","",v->alertSettings());
         s.bind(()->{
             radius.setText(Peers.ranges[Signal.range(a)]+"  ·  蓝牙信号筛选");
@@ -459,7 +459,7 @@ final class Terminal {
             if(Signal.instance!=null&&Signal.instance.pinned())Signal.instance.togglePin();
             a.startActivity(new Intent(a,Range.class));
         });
-        note(p,"卫戍信标  /  0.20    ·    非官方同人应用",21);
+        note(p,"卫戍信标  /  0.21    ·    非官方同人应用",21);
     }
     void permissions(){
         Surface s=panel("权限配置");note(s.body,"点击对应项目配置系统权限，可随时撤回。",0);grants(s,s.body,true);
@@ -489,7 +489,7 @@ final class Terminal {
         note(s.body,"免打扰单独控制通讯申请，不会更改这两个开关。",12);
     }
     void awareSettings(){
-        Surface s=panel("Wi-Fi Aware 辅助发现");
+        Surface s=panel("Wi-Fi Aware 发现与通讯");
         LinearLayout p=s.body;
         heading(p,"设备检测","WI-FI AWARE");
         TextView device=text(a,"",16,colors.link,true);add(p,device,-2,12);
@@ -506,14 +506,24 @@ final class Terminal {
                     else a.requestPermissions(new String[]{android.Manifest.permission.NEARBY_WIFI_DEVICES},102);
                     refresh();
                 });
+            toggleRow(s,p,"Wi-Fi 直连通讯",()->Aware.direct(a),
+                ()->!Aware.enabled(a)?"请先开启辅助发现":Aware.direct(a)?"已允许在蓝牙范围外显示并联系博士":"双方开启后可在蓝牙范围外通讯",()->{
+                    if(!Aware.enabled(a)){toast("请先开启辅助发现");return;}
+                    Aware.toggleDirect(a);refresh();
+                });
+            toggleRow(s,p,"优先使用 Wi-Fi",()->Aware.prefer(a),
+                ()->!Aware.direct(a)?"需先开启直连通讯":Aware.prefer(a)?"新会话优先直连，建链失败时尝试蓝牙":"双通道可用时优先蓝牙",()->{
+                    if(!Aware.direct(a)){toast("请先开启 Wi-Fi 直连通讯");return;}
+                    Signal.state(a).edit().putBoolean("preferAware",!Aware.prefer(a)).apply();refresh();
+                });
             TextView permission=row(p,"附近 Wi-Fi 设备","",null);
             s.bind(()->permission.setText(Aware.granted(a)?"已允许":"未授权 · 开启辅助发现时申请"));
         }
         heading(p,"发现方式","DISCOVERY");
         row(p,"辅助搜寻","双方开启后，收到辅助信号可短时加快蓝牙扫描。无需连接同一个热点。",null);
-        row(p,"蓝牙确认","只显示经过蓝牙确认的博士。邀请和交流仍通过蓝牙发送。",null);
-        row(p,"自动暂停","锁屏、节能或系统暂不可用时暂停辅助发现，蓝牙按原运行模式工作。",null);
-        note(p,"实验功能，仅在 Android 13 及以上的支持机型开放。只发布统一服务标记，不发送昵称、UID 或房间码。",16);
+        row(p,"直连通讯","双方开启直连时，同一位博士只显示一次。默认优先蓝牙。通讯页标有 WI-FI AWARE 时，表示正在使用直连。",null);
+        row(p,"自动暂停","锁屏、节能、关闭直连或系统不可用时会断开 Wi-Fi 会话。蓝牙按原运行模式工作。",null);
+        note(p,"仅支持 Android 13 及以上的兼容设备。直连会广播临时标识、游戏和免打扰状态，不广播昵称、UID 或房间码。无需连接同一热点。",16);
     }
     void powerSettings(){
         Surface s=panel("功耗模式");
@@ -539,7 +549,7 @@ final class Terminal {
     }
     void rangeSettings(){
         Surface s=panel("发现范围");
-        note(s.body,"调节蓝牙广播功率和信号筛选。不会测距，也不会断开已有通讯。",0);
+        note(s.body,"仅调节蓝牙广播和信号筛选。Wi-Fi 直连不受此范围限制。",0);
         String[] hints={"降低广播功率，仅显示信号较强的博士","中等广播功率，过滤很弱的信号","提高广播功率，显示所有收到的有效信标"};
         options(s.body,Signal.range(a),Peers.ranges,hints,i->{
             Signal.state(a).edit().putInt("range",i).apply();pop();toast("发现范围已切换至"+Peers.ranges[i]);

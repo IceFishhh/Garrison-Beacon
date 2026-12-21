@@ -1,4 +1,4 @@
-# 卫戍信标 · 0.20 Wi-Fi Aware 辅助发现
+# 卫戍信标 · 0.21 Wi-Fi Aware 发现与通讯
 
 Android 12 及以上，目标 API 36。Java 原生控件，含 ONNX Runtime Android 1.22.0 及 PP-OCRv4 本地识别模型。竖屏终端、横屏验证区、悬浮窗、BLE 广播与扫描、前台状态检测和本地邀请解析共用一个 APK。本版包含游戏内发现修复、双向好友申请和本机交汇档案。远程消息及账号同步尚未实现。首次进入后按两步引导选择运行模式、授权或跳过。仅游戏期间保留一键打开明日方舟的入口。
 
@@ -16,6 +16,14 @@ Android 12 及以上，目标 API 36。Java 原生控件，含 ONNX Runtime Andr
 - Book 保存最多 32 份本机档案。每份单独保存双方配对凭据、本机序号与备注、好友状态和最近 50 次日期。存储在应用私有 SharedPreferences，未单独加密，禁用应用备份。请使用内部测试数据。双方任一方暂停记录，下一次建立通讯时双端均不新增日期，仍可识别原好友。删除仅作用于本机，对方设备可自行移除旧档案。
 - Channel 通过 [Android SSLParameters](https://developer.android.com/reference/javax/net/ssl/SSLParameters#setApplicationProtocols(java.lang.String%5B%5D)) 在 TLS 建连时协商扩展。Bond 在临时通讯建立后处理申请和回执，Recognition 使用系统 [HmacSHA256](https://developer.android.com/reference/javax/crypto/Mac)、每次连接的新随机数及定长响应进行匹配。广播不携带静态好友凭据。好友仅表示双方保存过这段关系，不能验证游戏账号。双方都要升级至本版才能完整测试。
 - 突然断电或最后一条确认丢失可能造成单端残留，需在本机移除后重新申请。删除、换机、清除数据后不支持云恢复。没有好友远程推送或设备间黑名单。
+
+## v0.21 Wi-Fi Aware 数据通道
+
+- 辅助模式沿用版本 1 标记。用户开启直连时，AwareFrame 发布版本 2、游戏与免打扰标志、刷新序号及 8 字节临时标识。约 20 秒更新一次。Peers 分别使用蓝牙的 18 秒超时和 Aware 的 65 秒超时，按相同的临时证书指纹合并，收到丢失回调时撤销对应路由。
+- WifiLinks 用发现消息交换目标、来源和随机会合值。发布端先向系统请求指定对端的 Aware 网络并告知订阅端，订阅端随后请求。会合值不承担身份认证。仅在 Aware 接口的链路本地 IPv6 地址监听，客户端使用请求到的 Network 创建 TCP 连接。应用不会切换手机默认网络。
+- 最多同时保留四条 Aware 数据路径，建立 TCP 前最多等待 30 秒。建链失败且蓝牙仍可用时允许回退。TLS 核对失败不会绕过核对重发。关闭路径时撤销对应网络请求。已建立会话断开后需要重新发起。
+- Link 为两种传输提供同一套字节流接口。Channel、Courier、Bond 复用 TLS、通讯准入、交汇和消息回执。Wi-Fi 两端必须有对应的临时标识，接收端检查有效 Aware 记录，不使用蓝牙的手动核对替代流程。
+- 当前仍需蓝牙发现服务初始化本机身份。已验证 Android 本机 TCP 回环，Wi-Fi Aware 真机互发现、厂商网络接口、功耗与距离有待测试。
 
 ## v0.20 Wi-Fi Aware 辅助发现
 
@@ -77,9 +85,11 @@ JDK 的 java 和 javac 需要在 PATH 中。在源码目录执行以下命令验
 
 ```powershell
 $pkg='app/src/main/java/fan/beacon'
-javac -encoding UTF-8 -d build/checks "$pkg/AwareGate.java" "$pkg/ScanPolicy.java" "$pkg/Peers.java" "$pkg/Invite.java" "$pkg/Presence.java" "$pkg/Phrases.java" "$pkg/Recognition.java" tests/Checks.java
+javac -encoding UTF-8 -d build/checks "$pkg/AwareFrame.java" "$pkg/AwareGate.java" "$pkg/ScanPolicy.java" "$pkg/Peers.java" "$pkg/Invite.java" "$pkg/Presence.java" "$pkg/Phrases.java" "$pkg/Recognition.java" tests/Checks.java
 java -ea -cp build/checks fan.beacon.Checks
 ```
+
+构建完成后可在蓝牙已开启的测试模拟器上运行 `powershell.exe -ExecutionPolicy Bypass -File tests/loopback.ps1 -Device emulator-5576`。按实际序列号替换设备参数。该脚本安装单独的 fan.beacon.checks 测试 APK，使用本机 IPv6 回环，不需要 Aware 硬件。测试代码不打入正式应用。
 
 ## 代码入口
 
@@ -89,12 +99,12 @@ java -ea -cp build/checks fan.beacon.Checks
 - Radio、Peers 处理同协议广播。新版广播在 128 位服务标识后附加状态字节、服务端口号和八字节临时证书指纹。旧版广播只参与显示人数。临时标识约 10 分钟轮换或在重新开始广播时更新。接收端在内存中短暂使用蓝牙设备对象去重，18 秒未收到信号即移除。标识与设备地址一起变化时仍可能短暂重复。广播未经身份验证，数量仅供测试。
 - 均衡和增强模式下，开始发现和进入游戏可触发短时快速搜寻。游戏中在应用内按服务标识筛选，平时恢复系统过滤。只处理本应用协议，忽略超过 18 秒的延迟结果。兼容 [单次与批量回调](https://developer.android.com/reference/android/bluetooth/le/ScanCallback)。切换时限制启动频率，扫描失败单独重试。亮屏游戏时的功耗和后台限制仍需真机检查，参见 [Android BLE 扫描说明](https://developer.android.com/reference/android/bluetooth/le/BluetoothLeScanner)。
 - Panel 由用户点击后短暂获取焦点读取当前剪贴板，仅在内存中解析。Range 是横屏测试页。Invite 处理完整邀请和单独密钥。仅点击复制按钮才写入剪贴板。没有后台剪贴板监听。
-- APK 不声明互联网、定位或无障碍权限。单次识别声明 mediaProjection 类型前台服务，逐次由用户授权。附近广播可以被无线范围内的其他接收端观察，开启使用情况访问并运行发现后会发送是否在游戏前台的状态位。测试结束请停止发现。
+- APK 为本机直连声明 INTERNET、ACCESS_NETWORK_STATE、CHANGE_NETWORK_STATE，不声明定位或无障碍权限。单次识别声明 mediaProjection 类型前台服务，逐次由用户授权。附近广播可以被无线范围内的其他接收端观察，开启使用情况访问并运行发现后会发送是否在游戏前台的状态位。测试结束请停止发现。
 
 ## 临时通讯
 
 - Courier 在蓝牙发现运行期间监听 BLE L2CAP 通道，Channel 用 Android 系统 TLS 1.3 包装字节流，发起端始终核对接收端的临时广播指纹。接收端用实时收到的申请方广播或双方当面比对的完整临时指纹核对客户端证书。信标、广播与本机代号均无法证明现实身份或游戏账号归属。禁止把短指纹视为长期身份凭据。试验版未做独立安全审计，请勿发送账号口令等私密内容。
-- 收到连接时若没有匹配广播，先补扫约 3.5 秒。未匹配时最多同时显示 3 条待核对提示，约 55 秒内可当面对照申请页显示的 4 组字符，也可以直接拒绝。后续收到匹配广播时自动继续。核对阶段不计入附近人数，不接收应用消息。启用免打扰后仍需明确同意对方的通讯申请。每个请求有效 90 秒，最多同时处理 12 个连接。拒绝后有针对本次临时标识的 60 秒冷却。通讯前无需服务器或 Wi-Fi。
+- 收到蓝牙连接时若没有匹配广播，先补扫约 3.5 秒。未匹配时最多同时显示 3 条待核对提示，约 55 秒内可当面对照申请页显示的 4 组字符，也可以直接拒绝。后续收到匹配广播时自动继续。核对阶段不计入附近人数，不接收应用消息。启用免打扰后仍需明确同意对方的通讯申请。每个请求有效 90 秒，最多同时处理 12 个连接。拒绝后有针对本次临时标识的 60 秒冷却。通讯前无需服务器或 Wi-Fi。
 - Talk 负责竖屏，Dock 负责游戏悬浮窗。聊天消息仅传枚举编号。仅处于 OPEN 状态的会话接受短语和游戏邀请。每个会话等待上一条回执后才能发送下一条。收到表示对方应用已接收，未确认不代表对方一定没有收到。
 - 近期会话只放在进程内存，单个会话最多保留 50 条，停止发现后清除。用户自己导入的邀请草稿由竖屏页面单独持有，可清除。临时证书密钥在 Android Keystore 中生成，停止发现后申请删除，异常退出遗留的项目临时别名在下次创建本机身份时清理。
 - 蓝牙通道参考 [BluetoothAdapter](https://developer.android.com/reference/android/bluetooth/BluetoothAdapter#listenUsingInsecureL2capChannel()) 和 [BluetoothDevice](https://developer.android.com/reference/android/bluetooth/BluetoothDevice#createInsecureL2capChannel(int))，TLS 处理使用 [SSLEngine](https://developer.android.com/reference/javax/net/ssl/SSLEngine)。
