@@ -15,6 +15,7 @@ import android.widget.*;
 import static fan.beacon.Ui.*;
 
 public final class Home extends Activity {
+    static Home active;
     int mode;
     Terminal ui;
     boolean pendingStart,returningFromGame;
@@ -23,17 +24,26 @@ public final class Home extends Activity {
     String hint="";
     private final Runnable refresh=new Runnable(){public void run(){update();handler.postDelayed(this,800);}};
     @Override protected void onCreate(Bundle state){
+        applyAppearance();
         super.onCreate(state);
         mode=getPreferences(0).getInt("mode",0);
         ui=new Terminal(this);
         ui.start(state);
+        if(state==null&&ui.step==0&&"fan.beacon.INVITES".equals(getIntent().getAction()))openAlert(true);
         if(state==null&&getIntent().getBooleanExtra("review",false)&&Role.draft!=null)Role.edit(ui,Role.draft);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
+    }
+    void applyAppearance(){
+        setTheme(Palette.get(this,false).dark?R.style.TerminalDark:R.style.Terminal);
     }
     void back(){if(!ui.back())finish();}
     @Override public void onBackPressed(){back();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);ui.save(out);}
-    @Override public void onNewIntent(Intent i){super.onNewIntent(i);if(ui.step==0)ui.page(0);}
+    void openAlert(boolean invite){
+        ui.page(0);
+        if(invite)ui.inbox();
+    }
+    @Override public void onNewIntent(Intent i){super.onNewIntent(i);if(ui.step==0)openAlert("fan.beacon.INVITES".equals(i.getAction()));}
     void update(){ui.refresh();}
     boolean granted(String p){return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED;}
     void change(int i){
@@ -110,6 +120,12 @@ public final class Home extends Activity {
     }
     @Override public void onRequestPermissionsResult(int request,String[] names,int[] results){
         super.onRequestPermissionsResult(request,names,results);
+        if(request==102){
+            boolean granted=Aware.granted(this);
+            Aware.enable(this,granted);
+            Toast.makeText(this,granted?"已开启辅助发现":"未获授权，继续使用蓝牙",Toast.LENGTH_SHORT).show();
+            update();return;
+        }
         if(request==101&&pendingStart){
             pendingStart=false;
             if(Signal.allowed(this)){
@@ -132,7 +148,7 @@ public final class Home extends Activity {
         }
     }
     @Override protected void onResume(){
-        super.onResume();hint="";
+        super.onResume();active=this;hint="";
         if(returningFromGame&&Signal.instance!=null)Signal.instance.cancelPreview();
         returningFromGame=false;
         refresh.run();
@@ -141,5 +157,5 @@ public final class Home extends Activity {
         super.onActivityResult(request,result,data);
         if(request==47&&result==RESULT_OK&&data!=null&&data.getData()!=null)Role.importImage(this,data.getData());
     }
-    @Override protected void onPause(){handler.removeCallbacks(refresh);super.onPause();}
+    @Override protected void onPause(){if(active==this){active=null;Alerts.dismissCurrent();}handler.removeCallbacks(refresh);super.onPause();}
 }

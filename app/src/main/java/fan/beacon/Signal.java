@@ -20,8 +20,36 @@ public final class Signal extends Service {
     static final String[] modes={"手动模式","仅游戏期间","全天发现"};
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Game game=new Game();
+    Alerts alerts;
     private Panel panel;
+    static int range(Context c){return state(c).getInt("range",Peers.STANDARD);}
+    static int power(Context c){return state(c).getInt("power",ScanPolicy.BALANCED);}
+    static boolean autoSave(Context c){return state(c).getBoolean("autoSave",true);}
+    static String powerDetail(){return discovering()?instance.radio.detail():instance==null?"发现已关闭":"等待开始发现";}
+    static void refreshPower(){
+        if(instance!=null){
+            instance.handler.removeCallbacks(instance.tick);
+            instance.tick.run();
+        }
+    }
+    static String awareStatus(Context c){
+        if(!Aware.supported(c))return "仅蓝牙 · "+(Build.VERSION.SDK_INT<33?"需 Android 13+":"设备未报告支持");
+        if(!Aware.enabled(c))return "仅蓝牙 · 辅助发现未开启";
+        if(!Aware.granted(c))return "仅蓝牙 · 未授权";
+        return instance==null?"辅助已开启 · 等待发现":instance.aware.status();
+    }
+    private Aware aware;
     private Radio radio;
+    private final BroadcastReceiver powerEvents=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            if(Intent.ACTION_BATTERY_CHANGED.equals(intent.getAction())){
+                radio.policy.battery(intent.getIntExtra(BatteryManager.EXTRA_LEVEL,-1),
+                    intent.getIntExtra(BatteryManager.EXTRA_SCALE,-1),intent.getIntExtra(BatteryManager.EXTRA_PLUGGED,0)!=0);
+            }else previousTick=0;
+            aware.invalidate();
+            if(instance==Signal.this)refreshPower();
+        }
+    };
     private int mode;
     private boolean playing;
     private String previous="";
@@ -74,10 +102,18 @@ public final class Signal extends Service {
     }
     @Override public void onCreate(){
         super.onCreate();
-        radio=new Radio(getSystemService(BluetoothManager.class),Book.get(this));
+        alerts=new Alerts(this);
+        radio=new Radio(this,alerts);
+        aware=new Aware(this,radio.policy);
         getSystemService(NotificationManager.class).createNotificationChannel(
             new NotificationChannel("signal","信标运行状态",NotificationManager.IMPORTANCE_LOW));
         panel=new Panel(this);
+        IntentFilter filter=new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        Intent initial=registerReceiver(powerEvents,filter);
+        if(initial!=null)powerEvents.onReceive(this,initial);
     }
     @Override public int onStartCommand(Intent command,int flags,int id){
         SharedPreferences prefs=state(this);
@@ -104,16 +140,19 @@ public final class Signal extends Service {
         @Override public void run(){
             if(!allowed(Signal.this)){end("附近设备权限已撤回");return;}
             long now=SystemClock.elapsedRealtime();
-            if(previousTick>0&&now-previousTick>6500&&Game.unlocked(Signal.this))
+            boolean awake=Game.unlocked(Signal.this);
+            if(previousTick>0&&now-previousTick>6500&&awake)
                 record(Signal.this,"检查间隔 "+((now-previousTick)/1000)+" 秒 · 请检查后台限制或锁屏");
             previousTick=now;
             boolean usage=Game.allowed(Signal.this);
-            playing=game.current(Signal.this);
+            playing=game.current(Signal.this,usage&&awake);
             boolean wanted=mode!=1||playing;
-            radio.run(wanted,playing,SystemClock.elapsedRealtime());
+            radio.run(wanted,playing,awake,SystemClock.elapsedRealtime());
+            aware.update(wanted&&radio.active(),awake,SystemClock.elapsedRealtime());
+            if(!awake||Role.capturing)alerts.hide();
             boolean authorized=Settings.canDrawOverlays(Signal.this);
-            if(!authorized||!Game.unlocked(Signal.this))pinnedUntil=0;
-            if(playing||!authorized||!Game.unlocked(Signal.this))previewUntil=0;
+            if(!authorized||!awake)pinnedUntil=0;
+            if(playing||!authorized||!awake)previewUntil=0;
             boolean preview=now<previewUntil;
             boolean display=playing||pinned()||preview||game.likely;
             String window;
@@ -137,18 +176,19 @@ public final class Signal extends Service {
                 previous=summary;
                 state(Signal.this).edit().putString("summary",summary).apply();
             }
-            handler.postDelayed(this,1000);
+            handler.postDelayed(this,awake?1000:5000);
         }
     };
     void end(String reason){
         last=reason;pinnedUntil=0;
         state(this).edit().putBoolean("started",false).apply();
         record(this,reason);
-        handler.removeCallbacks(tick);radio.stop();panel.hide();instance=null;
+        handler.removeCallbacks(tick);aware.stop("发现已关闭");radio.stop();panel.hide();alerts.stop();instance=null;
         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     @Override public void onDestroy(){
-        handler.removeCallbacks(tick);radio.stop();panel.hide();
+        unregisterReceiver(powerEvents);
+        handler.removeCallbacks(tick);aware.stop("发现已关闭");radio.stop();panel.hide();alerts.stop();
         if(instance==this){instance=null;last="信标已关闭";}
         super.onDestroy();
     }

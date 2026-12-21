@@ -35,9 +35,30 @@ final class Ui {
     }
     static void stretch(LinearLayout row,View v){row.addView(v,new LinearLayout.LayoutParams(0,-2,1));}
     static void pad(View v,int x,int y){int a=dp(v.getContext(),x),b=dp(v.getContext(),y);v.setPadding(a,b,a,b);}
-    static void insets(View v){
+    static void insets(android.app.Activity activity,View v,boolean dark,int background){
+        Window window=activity.getWindow();
+        window.setDecorFitsSystemWindows(false);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
+        window.setNavigationBarContrastEnforced(false);
+        // Some three-button navigation bars keep the system icon color even when
+        // the activity requests a different one. Give those buttons their own strip.
+        boolean night=(activity.getResources().getConfiguration().uiMode&
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        v.setBackgroundColor(background);
         v.setOnApplyWindowInsetsListener((view,insets)->{
             Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            Insets nav=insets.getInsets(WindowInsets.Type.navigationBars());
+            Insets buttons=insets.getInsets(WindowInsets.Type.tappableElement());
+            boolean keys=buttons.bottom>0||buttons.left>0||buttons.right>0;
+            boolean navDark=keys?night:dark;
+            int status=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+            int navigation=WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            window.getInsetsController().setSystemBarsAppearance((dark?0:status)|(navDark?0:navigation),status|navigation);
+            int strip=navDark==dark?background:navDark?0xff172327:0xffc8d6d5;
+            LayerDrawable layers=new LayerDrawable(new Drawable[]{new ColorDrawable(strip),new ColorDrawable(background)});
+            layers.setLayerInset(1,nav.left,0,nav.right,nav.bottom);
+            view.setBackground(layers);
             view.setPadding(i.left,i.top,i.right,i.bottom);return insets;
         });
     }

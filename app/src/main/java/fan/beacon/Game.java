@@ -66,9 +66,9 @@ final class Game {
         }
         return stats.queryEvents(start,end);
     }
-    boolean current(Context c){
+    boolean current(Context c,boolean canObserve){
         issue="";
-        if(!allowed(c)||!unlocked(c)){cursor=0;presence.clear();likely=false;likelySince=0;return false;}
+        if(!canObserve){cursor=0;presence.clear();likely=false;likelySince=0;return false;}
         long end=System.currentTimeMillis();
         if(cursor>end||cursor==0)presence.clear();
         // Overlap the previous read so delayed events can still arrive.

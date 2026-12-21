@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 final class Courier {
     static final int ASK=1,YES=2,NO=3,END=4,SAY=5,INVITE=6,ACK=7;
-    static final String DIAL="正在连接",OUT="等待对方确认",IN="请求通讯",OPEN="临时通讯";
+    static final String DIAL="正在连接",OUT="等待对方同意",IN="请求通讯",OPEN="临时通讯";
     static final String CHECK="请核对信标",VERIFY="正在核对";
     private final Runnable rescan;
     static final ExecutorService IO=Executors.newCachedThreadPool();
@@ -26,7 +26,8 @@ final class Courier {
     private boolean starting,failed;
     int changes;
     String issue="";
-    Courier(Peers p,Runnable boost,Book store){book=store;peers=p;rescan=boost;}
+    private final Alerts alerts;
+    Courier(Peers p,Runnable boost,Book store,Alerts alerts){this.alerts=alerts;book=store;peers=p;rescan=boost;}
     static void close(Closeable item){if(item!=null)try{item.close();}catch(Exception ignored){}}
     boolean ready(){return server!=null&&identity!=null;}
     int port(){return server.getPsm();}
@@ -89,6 +90,19 @@ final class Courier {
     boolean canAsk(Peers.Seen p){
         Chat existing=chat(p);
         return ready()&&p.port>0&&peers.snapshot().contains(p)&&(existing==null||existing.retryable());
+    }
+    boolean needsRequest(Peers.Seen peer){return peer.quiet&&canAsk(peer);}
+    void policyChanged(){
+        boolean quiet=book.quiet();
+        for(Chat c:chats){
+            if(c.closed)continue;
+            if(quiet&&!c.request()&&!VERIFY.equals(c.state)){
+                if(c.open())c.end(END,"已开启免打扰");
+                else c.finish("已开启免打扰");
+            }
+            if(!quiet&&IN.equals(c.state))c.respond(true);
+        }
+        changes++;
     }
     Chat ask(Peers.Seen p){
         Chat old=chat(p);
@@ -180,7 +194,8 @@ final class Courier {
                 }else{
                     Chat c=thread;
                     tls.send(new byte[]{ASK});
-                    main.post(()->{if(!c.closed){c.channel=tls;c.state=OUT;changes++;c.deadline();}});
+                    main.post(()->{if(!c.closed){c.channel=tls;c.state=OUT;changes++;c.deadline();
+                        c.later(()->{if(OUT.equals(c.state)){c.waiting=true;changes++;}},1600);}});
                 }
                 if(!pending.getAndSet(false))throw new IOException();
                 Chat c=thread;stage="通讯已中断";
@@ -192,7 +207,7 @@ final class Courier {
                 }
             }catch(Exception e){
                 final Chat c=thread;final String reason=stage;
-                if(c!=null)main.post(()->{if(!c.closed)c.finish(OUT.equals(c.state)?"申请未完成，请重新扫描":reason);});
+                if(c!=null)main.post(()->{if(!c.closed)c.finish(OUT.equals(c.state)?"连接未完成，请重新扫描":reason);});
             }finally{
                 pending.set(false);sockets.remove(socket);close(socket);
                 if(incoming!=null)main.post(incoming::cleanup);
@@ -207,21 +222,29 @@ final class Courier {
             if(incoming.check!=null){
                 Chat c=incoming.check;
                 if(c.closed||!VERIFY.equals(c.state))return null;
-                c.peer=peer;c.channel=tls;c.state=IN;c.unread=true;c.deadline();changes++;return c;
+                c.peer=peer;return incomingChat(c,tls);
             }
             Chat old=chat(peer);
             if(old!=null){
                 if(!old.closed){
                     if(!(DIAL.equals(old.state)||OUT.equals(old.state))||java.nio.ByteBuffer.wrap(own.id).compareTo(java.nio.ByteBuffer.wrap(peer.token))<0)return null;
-                    old.finish("已合并双向申请");
+                    old.finish("已合并双向连接");
                 }
                 if(old.rejected&&SystemClock.elapsedRealtime()-old.ended<60000)return null;
                 chats.remove(old);
             }
-            Chat c=new Chat(peer,IN);c.socket=socket;c.channel=tls;c.unread=true;
-            chats.add(0,c);trim();c.deadline();changes++;return c;
+            Chat c=new Chat(peer,IN);c.socket=socket;
+            chats.add(0,c);trim();return incomingChat(c,tls);
         }
         return null;
+    }
+    // Both discovery paths arrive here after checking the peer identity.
+    // Only the local preference may authorize a new incoming conversation.
+    private Chat incomingChat(Chat c,Channel tls){
+        c.channel=tls;c.state=IN;
+        if(book.quiet()){c.unread=true;c.deadline();changes++;}
+        else c.respond(true);
+        return c;
     }
     static final class Item {
         final String text;final Invite invite;final boolean mine;
@@ -231,7 +254,10 @@ final class Courier {
     final class Chat {
         Peers.Seen peer;
         String code="";
-        boolean confirmed;
+        boolean confirmed,waiting;
+        boolean awaiting(){return OUT.equals(state)&&(waiting||peer.quiet);}
+        String status(){return OUT.equals(state)&&!awaiting()?DIAL:state;}
+        String cancelLabel(){return awaiting()?"撤回申请":"取消连接";}
         final Bond bond=new Bond(this,book);
         final List<Item> log=new ArrayList<>();
         String state;
@@ -256,7 +282,7 @@ final class Courier {
         }
         boolean retryable(){return closed&&(!rejected||SystemClock.elapsedRealtime()-ended>60000);}
         boolean open(){return OPEN.equals(state)&&!closed;}
-        void deadline(){main.postDelayed(()->{if(!closed&&!open())finish("申请已超时");},90000);}
+        void deadline(){main.postDelayed(()->{if(!closed&&!open())finish(awaiting()||request()?"申请已超时":"连接超时");},90000);}
         void finish(String result){
             if(closed)return;
             bond.reset("");closed=true;state=result;ended=SystemClock.elapsedRealtime();unread=false;changes++;
@@ -313,7 +339,7 @@ final class Courier {
             if(type==END&&data.length==1){finish(open()?"对方已结束":"对方已撤回");return false;}
             if(OUT.equals(state)&&data.length==1){
                 if(type==NO){rejected=true;finish("对方已拒绝");return false;}
-                if(type==YES){state=OPEN;bond.start();unread=true;changes++;return true;}
+                if(type==YES){unread=awaiting();state=OPEN;bond.start();changes++;return true;}
             }
             if(open()&&type>=Bond.HELLO&&type<=Bond.RECEIPT&&bond.read(data))return true;
             if(open()&&data.length>=2){
@@ -327,7 +353,9 @@ final class Courier {
                     if(invite!=null)text="同盟邀请";
                 }
                 if(text!=null){
-                    append(new Item(text,invite,false));unread=true;write(new byte[]{ACK,data[1]});return true;
+                    append(new Item(text,invite,false));unread=true;write(new byte[]{ACK,data[1]});
+                    if(invite!=null)alerts.invited();
+                    return true;
                 }
             }
             finish("无效通讯内容");return false;

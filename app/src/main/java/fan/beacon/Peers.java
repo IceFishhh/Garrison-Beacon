@@ -4,11 +4,25 @@ import java.util.*;
 
 final class Peers {
     static final long TTL=18000;
+    static final int NEAR=0, STANDARD=1, WIDE=2;
+    static final String[] ranges={"近距","标准","广域"};
+    private int range=STANDARD;
+    // Filter on signal quality only. Never convert RSSI to a physical distance.
+    private boolean accepts(int rssi,boolean present){
+        if(rssi==127)return range!=NEAR; // unavailable
+        return range==WIDE||rssi>=(range==NEAR?-67:-85)-(present?6:0);
+    }
+    void setRange(int value){
+        if(range==value)return;
+        range=value;
+        seen.values().removeIf(p->!accepts(p.rssi,false));
+    }
     static final class Seen {
-        int number,port;
+        int number,port,rssi;
         byte[] token;
         long time;
-        boolean playing;
+        boolean playing,quiet;
+        String action(){return quiet?"申请通讯":"直接交流";}
         Object source;
     }
     private final Map<String,Seen> seen=new LinkedHashMap<>();
@@ -30,23 +44,38 @@ final class Peers {
         return out.toString();
     }
     void receive(byte[] data,byte[] own,long now,Object source) {
-        if(data==null || (data.length!=8&&data.length!=10) || (data[0]&0xfe)!=0x10) return;
+        receive(data,own,now,source,false);
+    }
+    void receive(byte[] data,byte[] own,long now,Object source,boolean quiet) {
+        receive(data,own,now,source,quiet,0);
+    }
+    boolean receive(byte[] data,byte[] own,long now,Object source,boolean quiet,int rssi) {
+        if(data==null || (data.length!=8&&data.length!=10) || (data[0]&0xfe)!=0x10) return false;
         String id=id(data);
-        if(id.equals(id(own))) return;
+        if(id.equals(id(own))) return false;
+        Seen existing=seen.get(id);
+        if(!accepts(rssi,existing!=null))return false;
+        boolean arrived=existing==null;
         // Deduplicate a rotating token when the radio source is unchanged.
         // The opaque source is kept only until expiry, never serialized or displayed.
         if(source!=null&&!seen.containsKey(id)){
-            for(Seen old:seen.values())if(source.equals(old.source)&&now<old.time)return;
+            for(Seen old:seen.values())if(source.equals(old.source)){
+                if(now<old.time)return false;
+                arrived=false;
+            }
             seen.values().removeIf(old->source.equals(old.source));
         }
         Seen item=seen.computeIfAbsent(id,key->new Seen());
-        if(now<item.time)return;
+        if(now<item.time)return false;
+        item.rssi=rssi;
         if(item.number==0)item.number=++sequence;
         item.port=data.length==10?data[1]&255:0;
         item.token=Arrays.copyOfRange(data,data.length==10?2:1,data.length);
         item.source=source;
         item.time=now;
         item.playing=(data[0]&1)==1;
+        item.quiet=quiet;
+        return arrived;
     }
     private String id(byte[] packet) {return Arrays.toString(Arrays.copyOfRange(packet,packet.length==10?2:1,packet.length));}
     void expire(long now){seen.values().removeIf(item->now-item.time>=TTL);}

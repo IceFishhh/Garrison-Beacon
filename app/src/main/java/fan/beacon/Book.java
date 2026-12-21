@@ -54,6 +54,13 @@ final class Book {
             revision++;
         }catch(JSONException e){throw new IllegalStateException(e);}
     }
+    boolean quiet(){return prefs.getBoolean("quiet",false);}
+    void setQuiet(boolean enabled){
+        if(enabled==quiet())return;
+        prefs.edit().putBoolean("quiet",enabled).apply();revision++;
+        Courier link=Signal.social();
+        if(link!=null)link.policyChanged();
+    }
     boolean recording(){return prefs.getBoolean("recording",true);}
     void toggle(){
         prefs.edit().putBoolean("recording",!recording()).apply();revision++;

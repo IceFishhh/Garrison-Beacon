@@ -52,9 +52,9 @@ final class Art {
         final View ring;
         ObjectAnimator wave;
         Boolean enabled;
-        BeaconArt(Context c){
+        BeaconArt(Context c,boolean night){
             super(c);setBackgroundColor(DARK);
-            landscape=new ImageView(c);landscape.setScaleType(ImageView.ScaleType.CENTER_CROP);landscape.setImageResource(R.drawable.tower);
+            landscape=new ImageView(c);landscape.setScaleType(ImageView.ScaleType.CENTER_CROP);landscape.setImageResource(night?R.drawable.tower_night:R.drawable.tower);
             addView(landscape,-1,-1);
             ring=new View(c){
                 final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);

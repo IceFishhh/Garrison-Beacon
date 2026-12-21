@@ -41,7 +41,7 @@ final class Bond {
         return "陌生人  /  本次临时通讯";
     }
     String notice(){
-        return record?"同意后双方在本机保存关系。以后重新同意通讯时识别彼此，双方开启记录时记下日期。":
+        return record?"同意后双方在本机保存关系。以后建立通讯时识别彼此，双方开启记录时记下日期。":
             "本次暂停记录日期。双方同意后仅保存好友关系，下次通讯时可识别彼此。";
     }
     void offer(int kind){

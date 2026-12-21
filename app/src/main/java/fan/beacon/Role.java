@@ -90,7 +90,7 @@ final class Role {
             a.startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"),47);
         }),48,16);
         t.note(p,"选择横屏游戏主页截图。游戏中也可以点悬浮窗标题栏的扫描图标，只识别一次。",9);
-        TextView pending=t.action("核对识别结果",INK,WHITE,v->{if(draft!=null)edit(t,draft);});add(p,pending,46,14);
+        TextView pending=t.action("核对识别结果",t.colors.command,WHITE,v->{if(draft!=null)edit(t,draft);});add(p,pending,46,14);
         s.bind(()->pending.setVisibility(draft==null?View.GONE:View.VISIBLE));
         t.row(p,r.valid()?"编辑角色资料":"手动填写","昵称、UID、等级、区服和偏好难度",v->edit(t,r));
         if(r.valid())t.row(p,"解除关联","清除本机游戏资料，保留好友和交汇",v->{
@@ -108,9 +108,13 @@ final class Role {
         t.note(p,"区服",15);
         LinearLayout line=stack(a,true);add(p,line,44,6);
         for(String value:new String[]{"未选择","官服","B 服"}){
-            TextView button=t.action(value,server[0].equals(value)?MINT:WHITE,INK,v->{
+            TextView button=t.action(value,server[0].equals(value)?MINT:t.colors.surface,server[0].equals(value)?INK:t.colors.text,v->{
                 server[0]=value;
-                for(int i=0;i<line.getChildCount();i++)line.getChildAt(i).setBackgroundColor(line.getChildAt(i)==v?MINT:WHITE);
+                for(int i=0;i<line.getChildCount();i++){
+                    TextView item=(TextView)line.getChildAt(i);
+                    item.setBackgroundColor(item==v?MINT:t.colors.surface);
+                    item.setTextColor(item==v?INK:t.colors.text);
+                }
             });stretch(line,button);
         }
         t.note(p,"偏好难度  /  再点取消",15);

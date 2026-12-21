@@ -12,7 +12,7 @@ public final class Range extends Activity {
     private TextView status;
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);panel=new Panel(this);
-        FrameLayout root=new FrameLayout(this);insets(root);root.setBackgroundColor(0xff0e1b1d);
+        FrameLayout root=new FrameLayout(this);insets(this,root,true,0xff0e1b1d);
         LinearLayout pane=stack(this,false);pad(pane,16,8);
         FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(this,310),-2,Gravity.END|Gravity.CENTER_VERTICAL);
         root.addView(pane,lp);

@@ -1,5 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="fan.beacon">
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi.aware" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation"/>
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
@@ -13,7 +18,7 @@
         <package android:name="com.hypergryph.arknights"/>
         <package android:name="com.hypergryph.arknights.bilibili"/>
     </queries>
-    <application android:allowBackup="false" android:label="卫戍信标" android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher" android:theme="@style/Terminal">
+    <application android:allowBackup="false" android:label="卫戍信标" android:icon="@mipmap/launcher" android:roundIcon="@mipmap/launcher" android:theme="@style/TerminalDark">
         <activity android:name=".Home" android:screenOrientation="portrait" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
