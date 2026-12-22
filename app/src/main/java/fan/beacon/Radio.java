@@ -45,8 +45,14 @@ final class Radio {
     boolean enabled(){return packet!=null;}
     String diagnostic(){
         String tx=broadcasting?"广播中":"广播未就绪";
-        String rx=scan==null?status():peers.count()>0?"已收到信标":"暂无信标";
+        int count=0;
+        for(Peers.Seen p:peers.snapshot())if(p.ble)count++;
+        String rx=scan==null?status():count>0?"收到 "+count+" 个蓝牙信标":"暂无蓝牙信标";
         return tx+" / "+rx;
+    }
+    String bluetooth(){
+        try{return adapter==null?"设备不支持蓝牙":adapter.isEnabled()?diagnostic():"蓝牙已关闭";}
+        catch(RuntimeException e){return "蓝牙权限不可用";}
     }
     String status(){
         if(!error.isEmpty())return error;

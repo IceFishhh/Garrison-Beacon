@@ -18,12 +18,28 @@ final class Courier {
     final Peers peers;
     final Book book;
     final ArrayList<Chat> chats=new ArrayList<>();
-    WifiLinks wifi;
+    interface Direct {
+        boolean preferred();
+        void dial(Peers.Seen peer,Chat chat);
+    }
+    Direct wifi;
     private final Set<Link> sockets=ConcurrentHashMap.newKeySet();
     Channel.Identity identity;
     private BluetoothServerSocket server;
     private int generation;
-    private long issued;
+    private long issued,retryAfter;
+    private final ArrayDeque<String> events=new ArrayDeque<>();
+    void event(String text){
+        if(events.size()>=5)events.removeLast();
+        String at=new java.text.SimpleDateFormat("HH:mm:ss",Locale.ROOT).format(new java.util.Date());
+        events.addFirst(at+"   "+text);
+    }
+    String history(){return events.isEmpty()?"尚无通讯记录":String.join("\n",events);}
+    void clearHistory(){events.clear();}
+    private void unavailable(String reason){
+        failed=true;starting=false;retryAfter=SystemClock.elapsedRealtime()+15000;
+        issue=reason+"，15 秒后自动重试";event(issue);changes++;
+    }
     private boolean starting,failed;
     int changes;
     String issue="";
@@ -34,7 +50,11 @@ final class Courier {
     int port(){return server.getPsm();}
     boolean start(BluetoothAdapter adapter,long now){
         if(ready()&&now-issued>=600000)rotate();
-        if(ready()||failed)return true;
+        if(ready())return true;
+        if(failed){
+            if(now<retryAfter)return true;
+            failed=false;issue="正在恢复通讯通道";changes++;
+        }
         if(starting)return false;
         int epoch=generation;starting=true;
         IO.execute(()->{
@@ -47,12 +67,13 @@ final class Courier {
                 final BluetoothServerSocket srv=socket;final Channel.Identity key=own;
                 main.post(()->{
                     if(epoch!=generation){close(srv);IO.execute(key::destroy);return;}
-                    identity=key;server=srv;starting=false;issued=SystemClock.elapsedRealtime();changes++;
+                    if(!issue.isEmpty())event("本机通讯通道已恢复");
+                    issue="";identity=key;server=srv;starting=false;issued=SystemClock.elapsedRealtime();changes++;
                     IO.execute(()->listen(srv,epoch));
                 });
             }catch(Exception ex){
                 close(socket);if(own!=null)own.destroy();
-                main.post(()->{if(epoch==generation){failed=true;starting=false;issue="本机通讯通道不可用";changes++;}});
+                main.post(()->{if(epoch==generation)unavailable("本机通讯通道不可用");});
             }
         });
         return false;
@@ -65,7 +86,7 @@ final class Courier {
                 connect(new Link(socket),null);
             });
         }}catch(Exception ex){main.post(()->{
-            if(generation==epoch){issue="通讯通道中断，请重新开启发现";failed=true;rotate();}
+            if(generation==epoch){rotate();unavailable("本机通讯通道中断");}
         });}
     }
     private void rotate(){
@@ -75,10 +96,11 @@ final class Courier {
         identity=null;changes++;
     }
     void stop(){
+        clearHistory();
         if(!ready()&&!starting&&!failed&&chats.isEmpty()&&sockets.isEmpty())return;
         rotate();failed=false;issue="";
         for(Chat chat:chats){chat.finish("发现已停止");chat.log.clear();}
-        chats.clear();
+        chats.clear();clearHistory();
         for(Link socket:sockets)close(socket);
         sockets.clear();
     }
@@ -109,20 +131,46 @@ final class Courier {
         Chat old=chat(p);
         if(!canAsk(p)||sockets.size()>=12)return old;
         if(old!=null)chats.remove(old);
-        Chat chat=new Chat(p,DIAL);chats.add(0,chat);changes++;
+        Chat chat=new Chat(p,DIAL);
+        if(old!=null&&old.interrupted)chat.log.addAll(old.log);
+        chats.add(0,chat);changes++;
         try{
             chat.code=Peers.display(identity.id);
-            if(wifi!=null&&p.useWifi(wifi.preferred()))wifi.dial(p,chat);
-            else if(!tryBluetooth(chat))chat.finish("附近通道已不可用");
+            if(wifi!=null&&p.useWifi(wifi.preferred()))tryWifi(chat,"");
+            else if(!tryBluetooth(chat,""))tryWifi(chat,"蓝牙未就绪");
         }catch(Exception e){chat.finish("无法连接");}
         trim();return chat;
     }
-    boolean tryBluetooth(Chat chat){
+    Chat reconnect(Chat previous){
+        if(previous.interrupted&&previous.closed){
+            Chat replacement=chat(previous.peer);
+            if(replacement!=null&&replacement!=previous&&!replacement.closed)return replacement;
+        }
+        if(!previous.interrupted||!previous.retryable()||!chats.contains(previous))return null;
+        long now=SystemClock.elapsedRealtime();
+        Peers.Seen p=peers.find(previous.peer.token,now);
+        if(p==null)p=peers.wifi(previous.peer.token,now);
+        if(p==null||!canAsk(p))return null;
+        Chat next=ask(p);
+        return next==previous?null:next;
+    }
+    private void tryWifi(Chat chat,String reason){
+        if(chat.closed||!DIAL.equals(chat.state))return;
+        Peers.Seen p=peers.wifi(chat.peer.token,SystemClock.elapsedRealtime());
+        if(!ready()||wifi==null||p==null||!chat.stats.attempt(true)){
+            chat.interrupt(reason.isEmpty()?"Wi-Fi 信号已失效":reason);return;
+        }
+        if(!reason.isEmpty())chat.fallback(reason+"，改用 Wi-Fi");
+        chat.peer=p;chat.socket=null;
+        wifi.dial(p,chat);
+    }
+    boolean tryBluetooth(Chat chat,String reason){
         Peers.Seen p=chat.peer;
         if(chat.closed||!ready()||!DIAL.equals(chat.state)||p.port<=0
-            ||peers.find(p.token,SystemClock.elapsedRealtime())!=p)return false;
+            ||peers.find(p.token,SystemClock.elapsedRealtime())!=p||!chat.stats.attempt(false))return false;
         try{
             Link socket=new Link(((BluetoothDevice)p.source).createInsecureL2capChannel(p.port));
+            if(!reason.isEmpty())chat.fallback(reason+"，改用蓝牙");
             chat.cancelDial=null;chat.socket=socket;changes++;connect(socket,chat);
             return true;
         }catch(Exception e){return false;}
@@ -195,14 +243,22 @@ final class Courier {
     private void connect(Link socket,Chat outgoing){
         sockets.add(socket);
         Channel.Identity own=identity;
+        long started=SystemClock.elapsedRealtime();
         AtomicBoolean pending=new AtomicBoolean(true);
+        AtomicBoolean dialing=new AtomicBoolean(outgoing!=null&&socket.wifiPeer==null);
+        if(dialing.get())main.postDelayed(()->{
+            if(dialing.compareAndSet(true,false))close(socket);
+        },12000);
         main.postDelayed(()->{if(pending.getAndSet(false))close(socket);},65000);
         IO.execute(()->{
             Chat thread=outgoing;
             Incoming incoming=outgoing==null?new Incoming(socket,own):null;
             String stage="连接失败";
             try{
-                if(thread!=null)socket.connect();
+                if(thread!=null){
+                    socket.connect();
+                    if(socket.wifiPeer==null&&!dialing.compareAndSet(true,false))throw new IOException();
+                }
                 stage="核对未完成，请重新扫描";
                 Channel.PinCheck pin=incoming!=null?incoming:id->java.security.MessageDigest.isEqual(outgoing.peer.token,id);
                 Channel tls=new Channel(socket,own,thread!=null,pin);
@@ -214,8 +270,12 @@ final class Courier {
                     if(thread==null)return;
                 }else{
                     Chat c=thread;
+                    long connectedAt=SystemClock.elapsedRealtime();
                     tls.send(new byte[]{ASK});
-                    main.post(()->{if(!c.closed){c.channel=tls;c.state=OUT;changes++;c.deadline();
+                    main.post(()->{if(!c.closed&&c.socket==socket){
+                        c.stats.connected(connectedAt);
+                        event(c.route()+" · 建连 "+ConnectionStats.duration(c.stats.connectMs));
+                        c.channel=tls;c.state=OUT;changes++;c.deadline();
                         c.later(()->{if(OUT.equals(c.state)){c.waiting=true;changes++;}},1600);}});
                 }
                 if(!pending.getAndSet(false))throw new IOException();
@@ -228,9 +288,14 @@ final class Courier {
                 }
             }catch(Exception e){
                 final Chat c=thread;final String reason=stage;
-                if(c!=null)main.post(()->{if(!c.closed)c.finish(OUT.equals(c.state)?"连接未完成，请重新扫描":reason);});
+                if(c!=null)main.post(()->{
+                    if(c.closed||c.socket!=socket)return;
+                    if("连接失败".equals(reason)&&socket.wifiPeer==null&&outgoing!=null&&identity==own){
+                        tryWifi(c,SystemClock.elapsedRealtime()-started>=12000?"蓝牙连接超时":"蓝牙连接失败");
+                    }else c.interrupt(OUT.equals(c.state)?"连接未完成，请重新扫描":reason);
+                });
             }finally{
-                pending.set(false);sockets.remove(socket);close(socket);
+                dialing.set(false);pending.set(false);sockets.remove(socket);close(socket);
                 if(incoming!=null)main.post(incoming::cleanup);
             }
         });
@@ -255,6 +320,7 @@ final class Courier {
                 chats.remove(old);
             }
             Chat c=new Chat(peer,IN);c.socket=socket;
+            if(old!=null&&old.interrupted)c.log.addAll(old.log);
             chats.add(0,c);trim();return incomingChat(c,tls);
         }
         return null;
@@ -263,6 +329,7 @@ final class Courier {
     // Only the local preference may authorize a new incoming conversation.
     private Chat incomingChat(Chat c,Channel tls){
         c.channel=tls;c.state=IN;
+        event(c.route()+" · 已核对来访信标");
         if(book.quiet()){c.unread=true;c.deadline();changes++;}
         else c.respond(true);
         return c;
@@ -270,10 +337,21 @@ final class Courier {
     static final class Item {
         final String text;final Invite invite;final boolean mine;
         String delivery;boolean viewed;
+        boolean delivered(){return mine&&"已送达".equals(delivery);}
         Item(String t,Invite x,boolean m){text=t;invite=x;mine=m;delivery=m?"发送中":"已收到";}
     }
     final class Chat {
         Peers.Seen peer;
+        final ConnectionStats stats=new ConnectionStats(SystemClock.elapsedRealtime());
+        boolean interrupted;
+        String route(){return viaWifi()?"Wi-Fi":"蓝牙";}
+        void fallback(String why){stats.fallback=why;event(why);changes++;}
+        void interrupt(String reason){
+            if(closed)return;
+            if(request()||VERIFY.equals(state)){finish("申请已中断");return;}
+            if(!open()&&!DIAL.equals(state)&&!OUT.equals(state)){finish(state);return;}
+            interrupted=true;event(route()+" · "+reason);finish(reason);
+        }
         String code="";
         boolean confirmed,waiting;
         boolean awaiting(){return OUT.equals(state)&&(waiting||peer.quiet);}
@@ -305,7 +383,7 @@ final class Courier {
         }
         boolean retryable(){return closed&&(!rejected||SystemClock.elapsedRealtime()-ended>60000);}
         boolean open(){return OPEN.equals(state)&&!closed;}
-        void deadline(){main.postDelayed(()->{if(!closed&&!open())finish(awaiting()||request()?"申请已超时":"连接超时");},90000);}
+        void deadline(){main.postDelayed(()->{if(!closed&&!open()){if(awaiting()||request())finish("申请已超时");else interrupt("连接超时");}},90000);}
         void finish(String result){
             if(closed)return;
             bond.reset("");closed=true;state=result;ended=SystemClock.elapsedRealtime();unread=false;changes++;
@@ -339,7 +417,7 @@ final class Courier {
                 try{
                     channel.send(value);
                     main.post(()->{writing=false;if(value[0]==NO||value[0]==END)finish(state);else pump();});
-                }catch(Exception e){main.post(()->finish("发送失败"));}
+                }catch(Exception e){main.post(()->interrupt("发送失败"));}
             });
         }
         void append(Item item){
@@ -353,8 +431,8 @@ final class Courier {
             byte[] body=invite==null?new byte[]{(byte)phrase}:invite.raw.getBytes(StandardCharsets.UTF_8);
             byte[] data=new byte[2+body.length];data[0]=(byte)(invite==null?SAY:INVITE);
             data[1]=(byte)++sequence;System.arraycopy(body,0,data,2,body.length);
-            Item item=new Item(text,invite,true);pending=item;append(item);write(data);
-            main.postDelayed(()->{if(pending==item&&!closed)finish("对方未确认接收");},12000);
+            Item item=new Item(text,invite,true);pending=item;stats.sent(SystemClock.elapsedRealtime());append(item);write(data);
+            main.postDelayed(()->{if(pending==item&&!closed)interrupt("对方未确认接收");},12000);
             return true;
         }
         boolean receive(byte[] data){
@@ -368,6 +446,7 @@ final class Courier {
             if(open()&&type>=Bond.HELLO&&type<=Bond.RECEIPT&&bond.read(data))return true;
             if(open()&&data.length>=2){
                 if(type==ACK&&data.length==2&&pending!=null&&data[1]==(byte)sequence){
+                    stats.received(SystemClock.elapsedRealtime());
                     pending.delivery="已送达";pending=null;changes++;return true;
                 }
                 String text=null;Invite invite=null;

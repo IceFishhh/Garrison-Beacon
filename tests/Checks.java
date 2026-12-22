@@ -2,6 +2,20 @@ package fan.beacon;
 import java.util.*;
 class Checks {
     public static void main(String[] args) throws Exception {
+        ConnectionStats trial=new ConnectionStats(1500);
+        assert trial.attempt(false)&&trial.attempt(true);
+        assert !trial.attempt(true)&&!trial.attempt(false);
+        ConnectionStats otherOrder=new ConnectionStats(0);
+        assert otherOrder.attempt(true)&&otherOrder.attempt(false)&&!otherOrder.attempt(true);
+        ConnectionStats measured=new ConnectionStats(1500);
+        assert measured.attempt(true);
+        measured.connected(1840);
+        assert measured.connectMs==340&&!measured.attempt(false);
+        measured.received(3000);assert measured.ackMs<0;
+        measured.sent(3200);measured.received(3245);measured.received(3500);
+        assert measured.ackMs==45&&measured.summary().contains("340 ms");
+        assert ConnectionStats.duration(1000).equals("1.00 秒");
+        System.out.println("PASS | Bounded route attempts, handshake time and delivery latency");
         assert AwareGate.blocked(true,true,true,true,true,false,true).isEmpty();
         assert !AwareGate.blocked(false,true,true,true,true,false,true).isEmpty();
         assert !AwareGate.blocked(true,false,true,true,true,false,true).isEmpty();

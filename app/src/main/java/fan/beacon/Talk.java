@@ -85,6 +85,7 @@ final class Talk {
     void room(Courier link,Chat c){room(link,c,false);}
     void room(Courier link,Chat c,boolean sendInvite){
         Terminal.Surface s=t.panel(c.name());
+        Motion.Messages messages=new Motion.Messages();messages.watch(c);
         LinearLayout p=s.body;
         s.bind(()->{
             String key=link.changes+"/"+c.state+"/"+(t.draft==null?0:System.identityHashCode(t.draft));
@@ -93,6 +94,8 @@ final class Talk {
             p.setTag(link.changes+"/"+c.state+"/"+(t.draft==null?0:System.identityHashCode(t.draft)));p.removeAllViews();
             s.caption.setText(c.name());
             t.heading(p,c.open()&&c.bond.card!=null&&c.bond.card.friend?"好友通讯":c.status(),c.viaWifi()?"WI-FI AWARE":"BLUETOOTH");
+            if(!c.stats.fallback.isEmpty())t.note(p,c.stats.fallback,10);
+            if(c.open())t.note(p,c.stats.summary(),10);
             if(CHECK.equals(c.state)){
                 t.note(p,"未收到申请方广播。请当面比对申请页面上的全部字符。无法确认时请拒绝。",16);
                 t.heading(p,c.code,"BEACON ID");
@@ -124,13 +127,24 @@ final class Talk {
                 t.note(p,c.awaiting()?"等待对方允许通讯，申请在 90 秒后失效。":"正在建立附近通讯…",15);
                 add(p,t.action(c.cancelLabel(),t.colors.command,WHITE,v->c.leave()),46,16);
             }else{
-                t.note(p,c.rejected?"拒绝后请等待 1 分钟再申请。":"如需再次通讯，请回到附近列表。",12);
+                if(c.interrupted&&c.retryable()){
+                    t.note(p,"重连会重新核对信标，未确认的消息不会自动重发。",12);
+                    add(p,t.action("重新连接",MINT,INK,v->{
+                        Chat next=link.reconnect(c);
+                        if(next==null){
+                            Signal.rescan();t.toast("未找到原信标，请在附近重新选择");return;
+                        }
+                        t.pop();room(link,next);
+                    }),46,12);
+                }else t.note(p,c.rejected?"拒绝后请等待 1 分钟再申请。":"如需再次通讯，请回到附近列表。",12);
                 add(p,t.action("返回附近",t.colors.command,WHITE,v->t.page(0)),46,14);
             }
             if(!c.log.isEmpty())t.section(p,"最新消息",c.log.size());
             for(int i=c.log.size()-1;i>=0;i--){
                 Item item=c.log.get(i);
-                t.note(p,(item.mine?"我":c.name())+"   /   "+item.delivery,14);
+                TextView receipt=t.note(p,(item.mine?"我":c.name())+"   /   "+(item.delivered()?"✓  ":"")+item.delivery,14);
+                if(item.delivered())receipt.setTextColor(t.colors.accent);
+                if(i==c.log.size()-1)messages.show(item,receipt);
                 if(item.invite!=null)t.inviteCard(p,item.invite,item.mine?"我发出的":c.name(),v->{item.viewed=true;link.changes++;detail(item.invite,item.mine);});
                 else{
                     TextView line=text(a,item.text,16,item.mine?t.colors.accent:t.colors.text,true);pad(line,12,12);
@@ -161,7 +175,12 @@ final class Talk {
         LinearLayout tabs=stack(a,true),items=stack(a,false);
         add(body,tabs,-2,15);body.addView(items);
         class Selector {
+            int active=-1;
             void show(int selected){
+                if(selected==active)return;
+                int direction=Integer.compare(selected,active);
+                if(active>=0)Motion.slide(items,direction*9,0,Motion.QUICK);
+                active=selected;
                 tabs.removeAllViews();items.removeAllViews();
                 String[] names={"常用","组队","等待","难度"};
                 for(int i=0;i<names.length;i++){
@@ -197,7 +216,6 @@ final class Talk {
                         add(items,option,62,10);
                     }
                 }
-                Art.enter(items,false,1);
             }
         }
         new Selector().show(0);

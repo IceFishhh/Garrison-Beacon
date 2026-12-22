@@ -55,7 +55,32 @@ public final class Signal extends Service {
     private int mode;
     private boolean playing;
     private String previous="";
-    private long pinnedUntil,previewUntil,previousTick;
+    private long pinnedUntil,previewUntil,previousTick,manualUntil;
+    private static final String MANUAL="fan.beacon.MANUAL";
+    boolean temporary(){return mode==1&&manualUntil>SystemClock.elapsedRealtime();}
+    boolean canOverride(){return mode==1&&!playing;}
+    void toggleTemporary(){
+        if(!canOverride()||!Game.unlocked(this))return;
+        manualUntil=temporary()?0:SystemClock.elapsedRealtime()+600000;
+        if(temporary()&&!pinned())panel.resetPosition();
+        previous="";refreshPower();
+    }
+    static String bluetooth(Context c){
+        if(!allowed(c))return "请允许附近设备权限";
+        if(instance!=null){
+            if(instance.canOverride()&&!instance.temporary())return "待命中 · 未广播或扫描";
+            return instance.radio.bluetooth();
+        }
+        try{
+            BluetoothAdapter adapter=c.getSystemService(BluetoothManager.class).getAdapter();
+            return adapter==null?"设备不支持蓝牙":adapter.isEnabled()?"已开启 · 发现未启动":"蓝牙已关闭";
+        }catch(RuntimeException e){return "蓝牙暂不可用";}
+    }
+    static String gameStatus(){
+        if(instance==null)return "服务未运行";
+        if(instance.temporary())return "临时发现中 · 锁屏或到期后结束";
+        return instance.playing?"已识别游戏":instance.game.likely?"仅检测到横屏提示":instance.mode==1?"待命 · 未识别游戏":"未识别到游戏";
+    }
     void prepareLaunch(){
         previewUntil=SystemClock.elapsedRealtime()+12000;
         panel.resetPosition();
@@ -95,12 +120,16 @@ public final class Signal extends Service {
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Home.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,Signal.class).setAction("STOP"),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent pin=PendingIntent.getService(this,2,new Intent(this,Signal.class).setAction(PIN),PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this,"signal").setSmallIcon(R.drawable.signal_mono)
+        Notification.Builder builder=new Notification.Builder(this,"signal").setSmallIcon(R.drawable.signal_mono)
             .setContentTitle("卫戍信标 · "+modes[mode]).setContentText(summary).setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open)
             .setStyle(new Notification.BigTextStyle().bigText(summary))
-            .addAction(new Notification.Action.Builder(null,pinned()?"取消临时显示":"临时显示 10 分钟",pin).build())
-            .addAction(new Notification.Action.Builder(null,"停止服务",stop).build()).build();
+            .addAction(new Notification.Action.Builder(null,pinned()?"取消临时显示":"临时显示 10 分钟",pin).build());
+        if(canOverride()){
+            PendingIntent manual=PendingIntent.getService(this,3,new Intent(this,Signal.class).setAction(MANUAL),PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(new Notification.Action.Builder(null,temporary()?"结束临时发现":"临时发现 10 分钟",manual).build());
+        }
+        return builder.addAction(new Notification.Action.Builder(null,"停止服务",stop).build()).build();
     }
     @Override public void onCreate(){
         super.onCreate();
@@ -119,6 +148,11 @@ public final class Signal extends Service {
     }
     @Override public int onStartCommand(Intent command,int flags,int id){
         SharedPreferences prefs=state(this);
+        if(command!=null&&MANUAL.equals(command.getAction())){
+            if(instance==this)toggleTemporary();
+            else if(instance==null)stopSelf();
+            return instance==null||mode==0?START_NOT_STICKY:START_STICKY;
+        }
         if(command!=null&&PIN.equals(command.getAction())){
             if(instance==this&&Settings.canDrawOverlays(this))togglePin();
             else if(instance==null)stopSelf();
@@ -128,6 +162,7 @@ public final class Signal extends Service {
         if((command==null&&!prefs.getBoolean("started",false))||(command!=null&&"STOP".equals(command.getAction()))){
             end("信标已关闭");return START_NOT_STICKY;
         }
+        manualUntil=0;
         mode=command==null?prefs.getInt("mode",1):command.getIntExtra("mode",0);
         if(!allowed(this)){end("请允许附近设备");return START_NOT_STICKY;}
         try{startForeground(71,notification("正在启动"));}
@@ -148,7 +183,9 @@ public final class Signal extends Service {
             previousTick=now;
             boolean usage=Game.allowed(Signal.this);
             playing=game.current(Signal.this,usage&&awake);
-            boolean wanted=mode!=1||playing;
+            if(!awake||playing||mode!=1)manualUntil=0;
+            boolean override=temporary();
+            boolean wanted=mode!=1||playing||override;
             radio.run(wanted,playing,awake,SystemClock.elapsedRealtime());
             aware.update(wanted&&radio.enabled(),awake,playing,SystemClock.elapsedRealtime());
             if(!awake||Role.capturing)alerts.hide();
@@ -156,7 +193,7 @@ public final class Signal extends Service {
             if(!authorized||!awake)pinnedUntil=0;
             if(playing||!authorized||!awake)previewUntil=0;
             boolean preview=now<previewUntil;
-            boolean display=playing||pinned()||preview||game.likely;
+            boolean display=playing||(override&&Home.active==null)||pinned()||preview||game.likely;
             String window;
             if(display&&authorized){
                 try{window=panel.show()?panel.state():"添加失败";}
@@ -166,13 +203,13 @@ public final class Signal extends Service {
             }
             String gameState=!usage?"缺少使用情况访问":playing?"已识别游戏":game.likely?"横屏备用判断":preview?"游戏启动中":!game.issue.isEmpty()?game.issue:"未识别到游戏";
             String radioState=!wanted?"蓝牙待命":!radio.error.isEmpty()?radio.error:radio.enabled()?radio.status():"正在启动蓝牙";
-            last=mode==1&&!playing?(usage&&game.issue.isEmpty()?"待命中 · 等待游戏进入前台":gameState):
+            last=override?"临时发现 · "+radioState:mode==1&&!playing?(usage&&game.issue.isEmpty()?"待命中 · 等待游戏进入前台":gameState):
                 playing?"游戏前台 · "+window+" · "+radioState:radioState;
-            String report=gameState+" · "+(pinned()?"临时显示 · ":"")+"悬浮窗"+window;
+            String report=gameState+" · "+(override?"临时发现 · ":"")+(pinned()?"临时显示 · ":"")+"悬浮窗"+window;
             if(playing&&radio.enabled())report+=" · "+radio.diagnostic();
             if(!report.equals(previousReport)){record(Signal.this,report);previousReport=report;}
             String summary=report+" · "+radioState;
-            if(radio.courier.unread()>0)summary="有 "+radio.courier.unread()+" 条通讯动态 · 打开通讯查看";
+            if(radio.courier.unread()>0)summary=(override?"临时发现 · ":"")+"有 "+radio.courier.unread()+" 条通讯动态 · 打开通讯查看";
             if(!summary.equals(previous)){
                 getSystemService(NotificationManager.class).notify(71,notification(summary));
                 previous=summary;

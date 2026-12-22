@@ -14,12 +14,12 @@ final class Palette {
     private Palette(boolean dark){
         this.dark=dark;
         canvas=dark?0xff10191c:Ui.BG;
-        bar=dark?0xff172327:Art.PAPER;
+        bar=dark?0xff172327:Ui.WHITE;
         surface=dark?0xff1c292e:Ui.WHITE;
         text=dark?0xffeff6f4:Ui.INK;
         muted=dark?0xffa4b9ba:Ui.MID;
-        line=dark?0xff334449:Art.LINE;
-        section=dark?0xff203137:0xffdce4e2;
+        line=dark?0xff38484c:0xffc9d1d1;
+        section=dark?0xff203137:0xffe1e7e7;
         chip=dark?0xff193c39:0xffd3e8e2;
         accent=dark?Ui.MINT:0xff136554;
         secondary=dark?0xff27383e:0xffdce1de;

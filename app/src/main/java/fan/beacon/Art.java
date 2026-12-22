@@ -20,17 +20,10 @@ final class Art {
         v.setFocusable(true);v.setOnClickListener(onTap);
         if(v.getBackground()==null)v.setBackground(ripple(new ColorDrawable(Color.TRANSPARENT)));
         else if(!(v.getBackground() instanceof RippleDrawable))v.setBackground(ripple(v.getBackground()));
-        StateListAnimator a=new StateListAnimator();
-        a.addState(new int[]{android.R.attr.state_pressed},ObjectAnimator.ofFloat(v,"translationY",dp(v.getContext(),2)).setDuration(65));
-        a.addState(new int[]{},ObjectAnimator.ofFloat(v,"translationY",0f).setDuration(135));
-        v.setStateListAnimator(a);
+        if(v.getStateListAnimator()==null)Motion.touch(v);
     }
     static void enter(View v,boolean vertical,int direction){
-        if(!ValueAnimator.areAnimatorsEnabled())return;
-        v.setAlpha(.35f);
-        if(vertical)v.setTranslationY(dp(v.getContext(),12));else v.setTranslationX(dp(v.getContext(),direction*12));
-        v.animate().alpha(1).translationX(0).translationY(0).setDuration(200)
-            .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        Motion.slide(v,vertical?0:direction*14,vertical?direction*10:0,Motion.NORMAL);
     }
     static final class Pattern extends View {
         final int kind;

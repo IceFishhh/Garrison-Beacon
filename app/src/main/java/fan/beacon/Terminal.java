@@ -30,6 +30,8 @@ final class Terminal {
     private final String[] subtitles={"切换后暂停，在首页点击「开启发现」","游戏进入前台时自动发现","保持附近可见，可手动暂停"};
     class Surface {
         TextView caption;
+        View indicator;
+        float tabWidth(){return (base.getWidth()-base.getPaddingLeft()-base.getPaddingRight())/4f;}
         final LinearLayout root=stack(a,false),body=stack(a,false);
         final ScrollView scroll=new ScrollView(a);
         final ArrayList<Runnable> bindings=new ArrayList<>();
@@ -66,12 +68,14 @@ final class Terminal {
     }
     void clear(){base.removeAllViews();surfaces.clear();}
     void mount(Surface s){surfaces.addLast(s);base.addView(s.root,-1,-1);}
-    void pop(){
+    void pop(){pop(true);}
+    private void pop(boolean animate){
         if(surfaces.size()<2)return;
         base.removeView(surfaces.removeLast().root);
         Surface prev=surfaces.getLast();prev.root.setVisibility(View.VISIBLE);prev.refresh();
+        if(animate)Motion.slide(prev.body,-10,0,Motion.QUICK);
     }
-    void close(){while(surfaces.size()>1)pop();}
+    void close(){while(surfaces.size()>1)pop(surfaces.size()==2);}
     Surface panel(String name){
         Surface p=new Surface();
         LinearLayout bar=stack(a,true);bar.setBackgroundColor(colors.dark?colors.bar:INK);pad(bar,6,0);
@@ -82,7 +86,7 @@ final class Terminal {
         TextView title=text(a,name,16,WHITE,true);p.caption=title;pad(title,10,0);stretch(bar,title);
         bar.addView(iconButton(R.drawable.i_close,WHITE,"关闭",v->close()),dp(a,46),dp(a,50));
         add(p.root,bar,52,0);p.content();pad(p.body,gutter,18);
-        surfaces.getLast().root.setVisibility(View.GONE);mount(p);enter(p.body,true,1);
+        surfaces.getLast().root.setVisibility(View.GONE);mount(p);enter(p.body,surfaces.size()==2,1);
         return p;
     }
     ImageView icon(int id,int color){
@@ -92,13 +96,14 @@ final class Terminal {
         ImageView image=icon(id,color);image.setContentDescription(desc);pad(image,11,11);press(image,tap);return image;
     }
     TextView label(String en,int color){
-        TextView v=text(a,en,12,color,false);v.setLetterSpacing(.07f);v.setTypeface(Typeface.SERIF);return v;
+        TextView v=text(a,en,12,color,false);v.setLetterSpacing(.1f);
+        v.setTypeface(a.getResources().getFont(R.font.bender));return v;
     }
     TextView title(String value,int color){
-        TextView h=text(a,value,24,color,true);h.setTypeface(Typeface.SERIF,Typeface.BOLD);h.setLetterSpacing(-.035f);h.setAccessibilityHeading(true);return h;
+        TextView h=text(a,value,22,color,true);h.setTypeface(Typeface.SERIF,Typeface.BOLD);h.setLetterSpacing(-.035f);h.setAccessibilityHeading(true);return h;
     }
     TextView note(LinearLayout p,String message,int gap){
-        TextView t=text(a,message,12,colors.muted,false);t.setLineSpacing(dp(a,3),1);add(p,t,-2,gap);return t;
+        TextView t=text(a,message,13,colors.muted,false);t.setLineSpacing(dp(a,3),1);add(p,t,-2,gap);return t;
     }
     TextView action(String value,int bg,int fg,View.OnClickListener tap){
         TextView b=button(a,value,bg,fg,tap);press(b,tap);return b;
@@ -120,25 +125,30 @@ final class Terminal {
         }
         add(p.root,h,68,0);strip(p.root,colors.line,1,0);
     }
-    void nav(Surface s){
-        LinearLayout bar=stack(a,true);bar.setBackgroundColor(colors.dark?colors.bar:WHITE);
+    void nav(Surface s,float from){
+        strip(s.root,colors.line,1,0);
+        LinearLayout bar=stack(a,true);bar.setBackgroundColor(colors.bar);
         String[] names={"附近","通讯","交汇","我的"};
         int[] icons={R.drawable.nav_near,R.drawable.nav_talk,R.drawable.nav_cross,R.drawable.nav_id};
         for(int i=0;i<4;i++){
             int index=i;boolean on=tab==i;
-            int color=on?0xff0b2626:colors.dark?0xffd6e2e0:colors.muted;
-            if(i>0&&i!=tab&&i-1!=tab){
-                View rule=new View(a);rule.setBackgroundColor(colors.dark?0xff425051:colors.line);bar.addView(rule,dp(a,1),dp(a,32));
-            }
+            int color=on?colors.accent:colors.muted;
             FrameLayout target=new FrameLayout(a);
-            if(on)target.setBackgroundResource(R.drawable.nav_selected);
+            if(on){
+                target.setClipChildren(false);
+                View marker=new View(a);marker.setBackgroundResource(R.drawable.nav_selected);
+                marker.setBackgroundTintList(android.content.res.ColorStateList.valueOf(colors.accent));
+                s.indicator=marker;
+                if(from!=index)Motion.move(marker,(from-index)*s.tabWidth(),0,Motion.EMPHASIS);
+                target.addView(marker,new FrameLayout.LayoutParams(dp(a,52),dp(a,3),Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+            }
             LinearLayout group=stack(a,false);group.setGravity(Gravity.CENTER);
             ImageView glyph=icon(icons[i],color);group.addView(glyph,dp(a,25),dp(a,25));
-            TextView t=text(a,names[i],13,color,true);t.setGravity(Gravity.CENTER);t.setLetterSpacing(.09f);
-            add(group,t,-2,3);target.addView(group,-1,-1);
+            TextView t=text(a,names[i],13,color,on);t.setGravity(Gravity.CENTER);t.setLetterSpacing(.09f);
+            add(group,t,-2,2);target.addView(group,-1,-1);
             if(i==1){
                 TextView badge=text(a,"",11,WHITE,true);badge.setGravity(Gravity.CENTER);
-                badge.setBackgroundColor(0xffc43e21);badge.setMinWidth(dp(a,17));pad(badge,3,0);
+                badge.setBackgroundColor(0xffbf411c);badge.setMinWidth(dp(a,17));pad(badge,3,0);
                 FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-2,dp(a,17),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
                 pos.topMargin=dp(a,5);badge.setTranslationX(dp(a,16));target.addView(badge,pos);
                 s.bind(()->{
@@ -155,28 +165,37 @@ final class Terminal {
         add(s.root,bar,66,0);
     }
     void heading(LinearLayout p,String name,String en){
-        LinearLayout h=stack(a,true);h.setBaselineAligned(true);stretch(h,title(name,colors.text));h.addView(label(en,colors.muted));
-        add(p,h,-2,17);strip(p,colors.text,2,11);
+        LinearLayout h=stack(a,true);h.setBaselineAligned(false);
+        stretch(h,title(name,colors.text));h.addView(label(en,colors.muted));
+        add(p,h,-2,18);
+        LinearLayout rule=stack(a,true);
+        View accent=new View(a);accent.setBackgroundColor(colors.accent);rule.addView(accent,dp(a,32),-1);
+        View rest=new View(a);rest.setBackgroundColor(colors.line);rule.addView(rest,new LinearLayout.LayoutParams(0,dp(a,1),1));
+        add(p,rule,2,10);
     }
     void section(LinearLayout p,String name,int n){
         LinearLayout h=stack(a,true);h.setBackgroundColor(colors.section);
-        View line=new View(a);line.setBackgroundColor(0xff218570);h.addView(line,dp(a,3),-1);
+        View line=new View(a);line.setBackgroundColor(colors.accent);h.addView(line,dp(a,3),-1);
         TextView t=text(a,name,16,colors.text,true);pad(t,10,0);stretch(h,t);
         TextView amount=text(a,String.format(Locale.ROOT,"%02d",n),16,colors.muted,true);amount.setTypeface(a.getResources().getFont(R.font.bender));pad(amount,10,0);h.addView(amount);
-        add(p,h,34,17);
+        h.setMinimumHeight(dp(a,36));add(p,h,-2,17);
     }
     TextView row(LinearLayout p,String name,String subtitle,View.OnClickListener tap){
         LinearLayout box=stack(a,true);box.setMinimumHeight(dp(a,72));pad(box,0,12);
         LinearLayout description=stack(a,false);description.addView(text(a,name,16,colors.text,true));
         TextView desc=note(description,subtitle,3);stretch(box,description);
         if(tap!=null){
-            box.addView(icon(R.drawable.i_next,colors.text),dp(a,23),dp(a,23));press(box,tap);
+            box.addView(icon(R.drawable.i_next,colors.muted),dp(a,19),dp(a,19));press(box,tap);
         }
         add(p,box,-2,0);strip(p,colors.line,1,0);return desc;
     }
     void page(int pos){
-        int from=tab;tab=pos;step=0;clear();
-        Surface p=new Surface();header(p,false);p.content();nav(p);
+        int from=tab;
+        Surface old=surfaces.peekFirst();
+        float origin=old==null||old.indicator==null||old.tabWidth()<=0?pos:
+            tab+old.indicator.getTranslationX()/old.tabWidth();
+        tab=pos;step=0;clear();
+        Surface p=new Surface();header(p,false);p.content();nav(p,origin);
         if(pos==0)cover(p);
         LinearLayout body=group(p.body);
         body.setPadding(dp(a,gutter),0,dp(a,gutter),dp(a,26));
@@ -207,8 +226,11 @@ final class Terminal {
         int height=Math.max(207,Math.min(272,(int)(a.getResources().getConfiguration().screenHeightDp*.29f)));
         add(s.body,art,height,0);
         LinearLayout fg=stack(a,false);pad(fg,gutter,18);art.addView(fg,-1,-1);
-        TextView state=text(a,"",16,WHITE,true);fg.addView(state);
-        add(fg,label("LOCAL SIGNAL",0xffbed5cf),-2,5);
+        LinearLayout headline=stack(a,true);
+        View light=new View(a);headline.addView(light,dp(a,8),dp(a,8));
+        TextView state=text(a,"",16,WHITE,true);pad(state,8,0);state.setMaxLines(2);
+        state.setEllipsize(TextUtils.TruncateAt.END);stretch(headline,state);fg.addView(headline);
+        add(fg,label("LOCAL SIGNAL",0xffc4d9d7),-2,4);
         LinearLayout count=stack(a,true);count.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout digits=stack(a,true);int[] shapes={R.drawable.n0,R.drawable.n1,R.drawable.n2,R.drawable.n3,R.drawable.n4,R.drawable.n5,R.drawable.n6,R.drawable.n7,R.drawable.n8,R.drawable.n9};
         count.addView(digits);TextView unit=text(a,"位博士",16,WHITE,true);pad(unit,9,0);count.addView(unit);
@@ -224,14 +246,18 @@ final class Terminal {
         s.bind(()->{
             boolean started=Signal.instance!=null,active=Signal.live();
             art.live(active);
-            state.setText((active?"◆  ":"◇  ")+(started||a.hint.isEmpty()?Signal.last:a.hint));
+            String status=started||a.hint.isEmpty()?Signal.last:a.hint;
+            if(!status.contentEquals(state.getText())||light.isSelected()!=active){
+                state.setText(status);light.setSelected(active);
+                light.setBackground(active?new ColorDrawable(MINT):outline(Color.TRANSPARENT,WHITE,dp(a,1)));
+            }
             String countText=String.format(Locale.ROOT,"%02d",Signal.count());
             if(!countText.equals(digits.getTag())){
                 digits.setTag(countText);digits.setContentDescription(String.valueOf(Signal.count()));digits.removeAllViews();
-                int h=height<222?53:68;
+                int h=height<222?49:62;
                 for(int i=0;i<countText.length();i++)
                     digits.addView(icon(shapes[countText.charAt(i)-'0'],WHITE),dp(a,h*79/100),dp(a,h));
-                enter(digits,true,1);
+                if(digits.isLaidOut())Motion.slide(digits,0,6,Motion.NORMAL);
             }
             mode.setText(Signal.modes[a.mode]);
             String title=started?(a.mode==1?"结束待命":"停止发现"):a.mode==1?"启动待命":"开启发现";
@@ -247,6 +273,7 @@ final class Terminal {
         add(pane,launch,46,12);
         LinearLayout list=stack(a,false);add(pane,list,-2,0);
         final String[] prev={""};
+        Set<Integer> visible=new HashSet<>();
         p.bind(()->{
             launch.setVisibility(a.mode==1?View.VISIBLE:View.GONE);
             launch.setText(Signal.instance==null?"启动待命并打开明日方舟":"打开明日方舟");
@@ -265,11 +292,15 @@ final class Terminal {
             }
             if(link!=null&&!link.issue.isEmpty())note(list,link.issue,10);
             if(peers.isEmpty()){
+                visible.clear();
                 boolean running=Signal.instance!=null;
                 String status=Signal.live()?"暂未发现附近的博士":!running?"附近发现已暂停":
                     a.mode==1?"等待明日方舟进入前台":"正在连接附近设备";
                 if(running&&!Signal.live()&&Signal.last.contains("蓝牙"))status=Signal.last;
-                TextView line=text(a,status,16,colors.muted,false);line.setGravity(Gravity.CENTER);add(list,line,-2,30);
+                ImageView radar=icon(R.drawable.i_radar,Signal.live()?colors.accent:colors.muted);
+                radar.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                add(list,radar,36,26);
+                TextView line=text(a,status,16,colors.text,true);line.setGravity(Gravity.CENTER);add(list,line,-2,12);
                 TextView t=note(list,Signal.live()?"两台设备都开启发现后，信标会显示在这里。":
                     a.mode==1?"也可以从上方直接进入游戏。":"开启发现后，附近的博士也能发现你。",7);
                 t.setGravity(Gravity.CENTER);
@@ -278,14 +309,20 @@ final class Terminal {
                     actions.addView(action("重新扫描",MINT,INK,v->{Signal.rescan();toast(Signal.scanning());}));
                     actions.addView(new View(a),dp(a,8),1);
                 }
-                actions.addView(action("打开设置",colors.command,WHITE,v->settings()));add(list,actions,46,18);
+                TextView setup=action(running?"通讯诊断":"终端设置",colors.surface,colors.text,v->{
+                    if(running)diagnostics();else settings();
+                });
+                setup.setBackground(ripple(outline(colors.surface,colors.line,dp(a,1))));
+                setup.setMinWidth(dp(a,108));actions.addView(setup);add(list,actions,46,18);
                 return;
             }
-            note(list,"游戏中 "+Signal.players()+" 位   /   编号仅在本次发现期间有效",10);
+            note(list,"游戏中 "+Signal.players()+" 位   ·   编号仅限本次发现",10);
             if(link!=null)talk.batch(list,link,peers);
+            Set<Integer> next=new HashSet<>();
             for(Peers.Seen item:peers){
-                LinearLayout r=stack(a,true);pad(r,0,12);
-                r.addView(new Art.Crest(a,item.number%4),dp(a,50),dp(a,50));
+                next.add(item.number);
+                LinearLayout r=stack(a,true);pad(r,12,12);r.setBackgroundColor(colors.surface);
+                r.addView(new Art.Crest(a,item.number%4),dp(a,44),dp(a,44));
                 LinearLayout info=stack(a,false);pad(info,11,0);
                 Courier.Chat current=link==null?null:link.chat(item);
                 info.addView(text(a,current!=null&&current.open()?current.name():"匿名博士 "+String.format(Locale.ROOT,"%02d",item.number),16,colors.text,true));
@@ -293,8 +330,12 @@ final class Terminal {
                 String label=!item.reachable()?"仅发现":current==null||current.retryable()?item.action():current.status();
                 TextView tag=text(a,label,12,colors.accent,true);
                 if(item.reachable()&&link!=null)press(r,v->talk.select(link,item));
-                tag.setBackgroundColor(colors.chip);pad(tag,7,3);r.addView(tag);list.addView(r);strip(list,colors.line,1,0);
+                tag.setBackgroundColor(item.reachable()?colors.chip:colors.section);
+                if(!item.reachable())tag.setTextColor(colors.muted);
+                tag.setMaxWidth(dp(a,102));pad(tag,8,5);r.addView(tag);add(list,r,-2,8);
+                if(list.isShown()&&list.isLaidOut()&&!visible.contains(item.number))Motion.slide(r,0,9,Motion.EMPHASIS);
             }
+            visible.clear();visible.addAll(next);
         });
     }
     void card(Book.Card card){
@@ -349,7 +390,11 @@ final class Terminal {
         for(int i=0;i<2;i++){
             if(i==1){View mid=new View(a);mid.setBackgroundColor(0xff678880);panel.addView(mid,1,dp(a,60));}
             LinearLayout stat=stack(a,false);pad(stat,18,0);stat.addView(text(a,i==0?"累计交汇":"再次相遇",12,WHITE,true));
-            add(stat,text(a,i==0?total+" 次":again+" 位",24,MINT,true),-2,7);stretch(panel,stat);
+            LinearLayout metric=stack(a,true);
+            TextView value=text(a,Integer.toString(i==0?total:again),30,MINT,true);
+            value.setTypeface(a.getResources().getFont(R.font.bender));metric.addView(value);
+            metric.addView(text(a,i==0?"  次":"  位",14,WHITE,false));
+            add(stat,metric,-2,5);stretch(panel,stat);
         }
         add(p,panel,99,15);
         note(p,"双方同意后记录。每次重新建立通讯计一次，仅在本机保留每位最近 50 次的日期。",12);
@@ -401,7 +446,7 @@ final class Terminal {
         row(p,"查看名片","预览本机资料",v->{Surface card=panel("名片预览");profile(card.body,false);Role.show(card.body,Role.saved(a));note(card.body,"本地编号仅用于本机展示。",14);});
         Role r=Role.saved(a);
         row(p,"游戏角色",r.valid()?r.name+"  /  LV "+r.level:"未关联 · 可从游戏主页截图识别",v->Role.page(this));
-        section(p,"运行与隐私",9);common(s,p);
+        section(p,"运行与隐私",10);common(s,p);
         row(p,"终端设置","通知、悬浮窗与诊断",v->settings());
     }
     void common(Surface s,LinearLayout p){
@@ -413,10 +458,12 @@ final class Terminal {
         TextView radius=row(p,"发现范围","",v->rangeSettings());
         TextView power=row(p,"功耗模式","",v->powerSettings());
         TextView aware=row(p,"Wi-Fi Aware 发现与通讯","",v->awareSettings());
+        TextView health=row(p,"通讯诊断","",v->diagnostics());
         TextView alerts=row(p,"弹窗提醒","",v->alertSettings());
         s.bind(()->{
             radius.setText(Peers.ranges[Signal.range(a)]+"  ·  蓝牙信号筛选");
             aware.setText(Signal.awareStatus(a));
+            health.setText(Signal.live()?"附近 "+Signal.count()+" 位  ·  查看通道与回执":"查看发现、连接与游戏识别");
             power.setText(ScanPolicy.names[Signal.power(a)]+"  ·  "+Signal.scanning());
             boolean found=Alerts.enabled(a,Alerts.FOUND),invite=Alerts.enabled(a,Alerts.INVITE);
             alerts.setText(found?(invite?"发现博士、收到邀请":"仅发现博士"):(invite?"仅收到邀请":"已全部关闭"));
@@ -438,8 +485,11 @@ final class Terminal {
             boolean on=enabled.getAsBoolean();
             desc.setText(summary.get());
             line.setSelected(on);line.setContentDescription(title+(on?"已开启":"已关闭")+"，"+desc.getText());
+            if(Boolean.valueOf(on).equals(track.getTag()))return;
+            track.setTag(on);
             track.setBackgroundColor(on?BLUE:0xff6e7574);block.setBackgroundColor(on?INK:WHITE);
-            block.setTranslationX(dp(a,on?23:3));
+            int x=dp(a,on?23:3);
+            Motion.move(block,block.isLaidOut()?block.getTranslationX():x,x,Motion.QUICK);
         });
     }
     void settings(){
@@ -459,7 +509,7 @@ final class Terminal {
             if(Signal.instance!=null&&Signal.instance.pinned())Signal.instance.togglePin();
             a.startActivity(new Intent(a,Range.class));
         });
-        note(p,"卫戍信标  /  0.21    ·    非官方同人应用",21);
+        note(p,"卫戍信标  /  0.24    ·    非官方同人应用",21);
     }
     void permissions(){
         Surface s=panel("权限配置");note(s.body,"点击对应项目配置系统权限，可随时撤回。",0);grants(s,s.body,true);
@@ -487,6 +537,65 @@ final class Terminal {
             ()->"收到同盟邀请时提醒，不显示密钥",()->{Alerts.toggle(a,Alerts.INVITE);refresh();});
         note(s.body,"轻点弹窗查看详情，点 × 可提前关闭。后台通知受系统通知权限和设置影响。关闭弹窗不影响发现、收件箱和未读标记。",16);
         note(s.body,"免打扰单独控制通讯申请，不会更改这两个开关。",12);
+    }
+    void diagnostics(){
+        Surface s=panel("通讯诊断");
+        LinearLayout p=s.body;
+        heading(p,"附近发现","DISCOVERY");
+        TextView overview=text(a,"",16,colors.link,true);add(p,overview,-2,12);
+        TextView ble=row(p,"蓝牙","",null);
+        TextView aware=row(p,"Wi-Fi Aware","",v->awareSettings());
+        TextView game=row(p,"游戏与悬浮窗","",v->a.diagnostics());
+        TextView hint=note(p,"",12);
+        TextView scan=action("",MINT,INK,v->{
+            Signal active=Signal.instance;
+            if(active==null){a.toggle();return;}
+            if(active.canOverride()){active.toggleTemporary();refresh();return;}
+            if(!Signal.discovering()){toast(Signal.last);return;}
+            Signal.rescan();toast(Signal.scanning());
+        });
+        add(p,scan,46,12);
+        heading(p,"当前通讯","LINKS");
+        TextView links=note(p,"",12);
+        links.setTextColor(colors.text);links.setTextSize(14);
+        TextView timing=note(p,"建连统计至身份核对完成。回执是最近一条消息从发送到对方确认的往返耗时。",8);
+        heading(p,"最近事件","LOCAL");
+        TextView history=note(p,"",12);history.setTextColor(colors.text);
+        add(p,action("清除事件",colors.surface,colors.text,v->{
+            Courier link=Signal.social();if(link!=null)link.clearHistory();refresh();
+        }),44,12);
+        note(p,"只在本机保留本次发现最近 5 条连接事件，不含通讯内容、玩家标识和房间码。",10);
+        s.bind(()->{
+            Signal active=Signal.instance;
+            Courier link=Signal.social();
+            int both=0,wifi=0,bluetooth=0;
+            for(Peers.Seen peer:Signal.nearby()){
+                if(peer.ble)bluetooth++;
+                if(peer.aware!=null){wifi++;if(peer.ble)both++;}
+            }
+            overview.setText("附近 "+Signal.count()+" 位  ·  蓝牙 "+bluetooth+"  /  Wi-Fi "+wifi+"  /  双通道 "+both);
+            String radio=Signal.bluetooth(a);
+            ble.setText(radio+(Signal.discovering()?"\n"+Signal.powerDetail():""));
+            aware.setText(Signal.awareStatus(a));
+            game.setText(Signal.gameStatus()+"  ·  "+(Settings.canDrawOverlays(a)?"悬浮窗已授权":"未授权悬浮窗"));
+            boolean manual=active!=null&&active.canOverride();
+            scan.setText(active==null?(a.mode==1?"启动待命":"开启发现"):manual?
+                active.temporary()?"结束临时发现":"临时发现 10 分钟":"重新扫描");
+            scan.setVisibility(active==null||manual||Signal.discovering()?View.VISIBLE:View.GONE);
+            String tip=active==null?"开启后可查看实时连接状态。":manual?
+                active.temporary()?"当前可被附近玩家发现。锁屏或到期后恢复待命。":"游戏空间未识别时，可手动开启附近发现和悬浮窗。锁屏即结束，不广播游戏中状态。":
+                !Signal.live()?Signal.last:Signal.count()==0?"请确认对方也已开启附近发现。":"双通道的博士只计入附近人数一次。";
+            if(link!=null&&!link.issue.isEmpty())tip=link.issue;
+            hint.setText(tip);
+            StringBuilder list=new StringBuilder();
+            if(link!=null)for(Courier.Chat c:link.chats)if(!c.closed){
+                if(list.length()>0)list.append("\n");
+                list.append(c.route()).append("  ·  ").append(c.open()?c.stats.summary():c.status());
+            }
+            timing.setVisibility(list.length()>0?View.VISIBLE:View.GONE);
+            links.setText(list.length()>0?list.toString():"暂无进行中的通讯");
+            history.setText(link==null?"尚无通讯记录":link.history());
+        });
     }
     void awareSettings(){
         Surface s=panel("Wi-Fi Aware 发现与通讯");

@@ -9,7 +9,7 @@ import java.security.SecureRandom;
 import java.util.*;
 
 // All discovery and connectivity callbacks run on the main thread. Socket I/O never does.
-final class WifiLinks {
+final class WifiLinks implements Courier.Direct {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Signal service;
     private final ConnectivityManager manager;
@@ -25,7 +25,7 @@ final class WifiLinks {
         manager=service.getSystemService(ConnectivityManager.class);
         this.courier=courier;
     }
-    boolean preferred(){return Aware.prefer(service);}
+    @Override public boolean preferred(){return Aware.prefer(service);}
     void start(PublishDiscoverySession pub,SubscribeDiscoverySession sub){
         publisher=pub;subscriber=sub;courier.wifi=this;
     }
@@ -38,10 +38,10 @@ final class WifiLinks {
         for(Path p:paths)if(Arrays.equals(p.remote,token))return p;
         return null;
     }
-    void dial(Peers.Seen peer,Courier.Chat chat){
+    @Override public void dial(Peers.Seen peer,Courier.Chat chat){
         if(paths.size()>=4||subscriber==null||find(peer.token)!=null||
             courier.peers.wifi(peer.token,SystemClock.elapsedRealtime())!=peer){
-            if(!courier.tryBluetooth(chat))chat.finish("Wi-Fi 通道暂不可用");
+            if(!courier.tryBluetooth(chat,"Wi-Fi 通道暂不可用"))chat.interrupt("Wi-Fi 通道暂不可用");
             return;
         }
         byte[] nonce=new byte[16];random.nextBytes(nonce);
@@ -96,18 +96,18 @@ final class WifiLinks {
             this.chat=chat;this.handle=handle;this.remote=remote.clone();this.nonce=nonce;
             own=courier.identity.id.clone();port=49152+random.nextInt(16384);
             paths.add(this);
-            main.postDelayed(()->{if(link==null)end();},30000);
+            main.postDelayed(()->{if(link==null)failed("Wi-Fi 建连超时");},30000);
         }
         void offer(int attempt){
             if(done||requested)return;
             send(subscriber,AwareFrame.OFFER);
             if(attempt<3)main.postDelayed(()->offer(attempt+1),2000);
-            else main.postDelayed(()->{if(!requested)end();},3000);
+            else main.postDelayed(()->{if(!requested)failed("Wi-Fi 未收到对方响应");},3000);
         }
         void reply(){send(publisher,AwareFrame.READY);}
         void send(DiscoverySession s,int type){
             try{s.sendMessage(handle,++sequence,AwareFrame.control(type,own,remote,nonce));}
-            catch(RuntimeException e){end();}
+            catch(RuntimeException e){failed("Wi-Fi 协商消息发送失败");}
         }
         void request(){
             try{
@@ -120,10 +120,10 @@ final class WifiLinks {
                     .setNetworkSpecifier(spec.build()).build();
                 manager.requestNetwork(request,this,main);
                 requested=true;
-            }catch(RuntimeException e){end();}
+            }catch(RuntimeException e){failed("系统未接受 Wi-Fi 连接请求");}
         }
-        @Override public void onUnavailable(){end();}
-        @Override public void onLost(Network network){if(net==null||network.equals(net))end();}
+        @Override public void onUnavailable(){failed("Wi-Fi 数据通道不可用");}
+        @Override public void onLost(Network network){if(net==null||network.equals(net))failed("Wi-Fi 网络已断开");}
         @Override public void onLinkPropertiesChanged(Network network,LinkProperties props){
             if(done||working||net!=null&&!net.equals(network))return;
             net=network;properties=props;trySocket();
@@ -146,7 +146,7 @@ final class WifiLinks {
                     if(chat==null)accept(iface,target);else dial(target);
                     tcp.setTcpNoDelay(true);
                     main.post(this::connected);
-                }catch(Exception e){Courier.close(tcp);main.post(this::end);}
+                }catch(Exception e){Courier.close(tcp);main.post(()->failed("Wi-Fi 本地连接失败"));}
                 finally{Courier.close(listener);}
             });
         }
@@ -181,13 +181,15 @@ final class WifiLinks {
             link=new Link(tcp,remote,()->main.post(this::end));
             courier.connectedWifi(link,chat);
         }
-        void end(){
+        void end(){failed("Wi-Fi 直连已停止");}
+        void failed(String reason){
             if(done)return;
+            if(chat==null&&link==null&&courier.ready())courier.event(reason);
             done=true;paths.remove(this);
             if(requested)try{manager.unregisterNetworkCallback(this);}catch(RuntimeException ignored){}
             Courier.close(listener);Courier.close(tcp);
-            if(chat!=null&&link==null&&!chat.closed&&!courier.tryBluetooth(chat))
-                chat.finish("Wi-Fi 直连未建立，请重试");
+            if(chat!=null&&link==null&&!chat.closed&&!courier.tryBluetooth(chat,reason))
+                chat.interrupt(reason);
         }
     }
 }

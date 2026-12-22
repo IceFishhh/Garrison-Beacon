@@ -15,7 +15,7 @@ final class Panel {
     Context context(){return c;}
     void openAlert(boolean invite){
         if(root==null)return;
-        if(!expanded)build(true);
+        if(!expanded||closing)build(true);
         if(dock!=null)dock.open(invite?dock::received:dock::people);
     }
     private final WindowManager wm;
@@ -32,7 +32,7 @@ final class Panel {
     private int shown;
     private Dock dock;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private boolean expanded;
+    private boolean expanded,closing;
     private final Runnable refresh=new Runnable(){
         public void run(){
             if(root==null)return;
@@ -51,12 +51,14 @@ final class Panel {
         int n=Signal.count();
         boolean unread=link!=null&&link.unread()>0;
         if(n==lastCount&&unread==lastUnread)return;
+        boolean changed=lastCount>=0&&(lastCount!=n||unread&&!lastUnread);
         lastCount=n;lastUnread=unread;
         logo.setVisibility(edge==0||n==0?View.VISIBLE:View.GONE);
         count.setVisibility(edge!=0&&n==0?View.GONE:View.VISIBLE);
         int accent=unread?0xffff895e:MINT;
         if(edge!=0||unread)logo.setColorFilter(accent);else logo.clearColorFilter();
         count.setTextColor(accent);count.setText(n>99?"99+":String.valueOf(n));
+        if(changed)Motion.slide(count.getVisibility()==View.VISIBLE?count:logo,0,4,Motion.NORMAL);
         root.getChildAt(0).setContentDescription("展开信标，附近 "+n+" 位"+(unread?"，有新消息":"")+"，可拖动吸附");
     }
     Panel(Context context){
@@ -90,14 +92,14 @@ final class Panel {
         int usableHeight=screenHeight-inset.top-inset.bottom;
         int width=Math.min(dp(c,expanded?354:edge==0?LABEL:TOUCH),usableWidth);
         if(expanded&&dock!=null){
-            int available=Math.max(dp(c,90),Math.min(dp(c,214),usableHeight-dp(c,42)));
+            int available=Math.max(dp(c,90),Math.min(dp(c,dock.preferredHeight),usableHeight-dp(c,Dock.HEADER)));
             ViewGroup.LayoutParams body=dock.scroll.getLayoutParams();
             if(body.height!=available){body.height=available;dock.scroll.setLayoutParams(body);}
         }
         lp.width=width;
         if(!dragging&&!expanded&&edge!=0)lp.x=edge<0?0:usableWidth-width;
         lp.x=Math.max(0,Math.min(lp.x,usableWidth-width));
-        int height=expanded&&dock!=null?dp(c,42)+dock.scroll.getLayoutParams().height:dp(c,TOUCH);
+        int height=expanded&&dock!=null?dp(c,Dock.HEADER)+dock.scroll.getLayoutParams().height:dp(c,TOUCH);
         lp.y=Math.max(0,Math.min(lp.y,usableHeight-height));
     }
     boolean show(){
@@ -119,10 +121,12 @@ final class Panel {
     void hide(){
         if(active==this){active=null;Alerts.dismissCurrent();}
         handler.removeCallbacksAndMessages(null);
+        closing=false;
+        if(root!=null)Motion.resetPanel(root);
         if(root!=null)try{wm.removeViewImmediate(root);}catch(RuntimeException ignored){}
         root=null;dock=null;count=null;logo=null;
     }
-    private void layout(){layout(false);}
+    void layout(){layout(false);}
     private void layout(boolean dragging){
         if(root==null||!root.isAttachedToWindow())return;
         try{fit(dragging);wm.updateViewLayout(root,lp);}catch(RuntimeException e){hide();}
@@ -143,6 +147,7 @@ final class Panel {
         @Override public boolean dispatchTouchEvent(MotionEvent event){
             int action=event.getActionMasked();
             if(action==MotionEvent.ACTION_DOWN){
+                if(expanded&&root!=null){closing=false;Motion.resetPanel(root);}
                 downX=event.getRawX();downY=event.getRawY();startX=lp.x;startY=lp.y;startEdge=edge;
                 moved=cancelled=false;
                 super.dispatchTouchEvent(event);return true;
@@ -170,8 +175,23 @@ final class Panel {
             return true;
         }
     }
+    private void animatePanel(Runnable finish){
+        // WindowManager may clamp the panel away from the original edge tag.
+        float x=collapsedX<0?0:collapsedX-lp.x+dp(c,edge==0?LABEL:TOUCH)*.5f;
+        float y=collapsedX<0?0:collapsedY-lp.y+dp(c,TOUCH)*.5f;
+        int height=dp(c,Dock.HEADER)+dock.scroll.getLayoutParams().height;
+        Motion.panel(root,Math.max(0,Math.min(lp.width,x)),Math.max(0,Math.min(height,y)),finish);
+    }
+    void fold(){
+        if(root==null||!expanded||closing)return;
+        closing=true;
+        Dock source=dock;
+        animatePanel(()->{if(closing&&dock==source)build(false);});
+    }
     void build(boolean open){
         if(root==null)return;
+        boolean opening=open&&!expanded;
+        closing=false;Motion.resetPanel(root);
         if(!open&&expanded){
             expandedX=lp.x;expandedY=lp.y;
             if(collapsedX>=0){lp.x=collapsedX;lp.y=collapsedY;}
@@ -213,6 +233,7 @@ final class Panel {
             add(root,tag,TOUCH,0);lastCount=-1;refreshBadge();layout();return;
         }
         dock=new Dock(this,c,root);layout();
+        if(opening&&root!=null)animatePanel(null);
     }
     void identify(){
         if(Role.busy){Toast.makeText(c,"正在处理，请稍候",Toast.LENGTH_SHORT).show();return;}

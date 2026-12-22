@@ -9,6 +9,10 @@ import fan.beacon.Courier.Item;
 import static fan.beacon.Ui.*;
 
 final class Dock {
+    static final int HEADER=44, CONTENT=214;
+    private static final int TAB_HEIGHT=44, ROW_HEIGHT=44, ROW_GAP=3;
+    // Reserve the same four rows across phrase tabs so the tabs never jump.
+    int preferredHeight=CONTENT;
     Palette colors;
     final Panel owner;
     final Context c;
@@ -23,6 +27,7 @@ final class Dock {
     final ArrayDeque<Runnable> history=new ArrayDeque<>();
     Runnable screen;
     Chat current;
+    final Motion.Messages messages=new Motion.Messages();
     String last;
     boolean dynamic;
     int minutes=5,category;
@@ -31,34 +36,34 @@ final class Dock {
         owner=host;c=context;root=parent;colors=Palette.get(c,true);
         LinearLayout head=owner.new Handle();
         head.setGravity(Gravity.CENTER_VERTICAL);
-        mark=icon(c,R.drawable.i_logo,MINT);pad(mark,9,0);
-        head.addView(mark,dp(c,42),dp(c,40));
+        mark=icon(c,R.drawable.signal_mono,MINT);pad(mark,9,0);
+        head.addView(mark,dp(c,44),dp(c,HEADER));
         caption=text(c,"",15,WHITE,true);caption.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         caption.setSingleLine();caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        caption.setMinHeight(dp(c,42));stretch(head,caption);
+        caption.setMinHeight(dp(c,HEADER));stretch(head,caption);
         Art.press(mark,v->{
-            if(history.isEmpty())owner.build(false);
-            else{screen=history.pop();paint();}
+            if(history.isEmpty())owner.fold();
+            else{screen=history.pop();render(false,-1);}
         });
-        Art.press(caption,v->owner.build(false));
-        Art.press(head,v->owner.build(false));
+        Art.press(caption,v->owner.fold());
+        Art.press(head,v->owner.fold());
         scan=icon(c,R.drawable.i_scan,MINT);pad(scan,11,10);
         scan.setContentDescription("单次识别游戏主页");Art.press(scan,v->open(this::identify));
-        head.addView(scan,dp(c,44),dp(c,42));
+        head.addView(scan,dp(c,44),dp(c,HEADER));
         ImageView mini=icon(c,R.drawable.i_minus,WHITE);pad(mini,10,9);mini.setContentDescription("收起信标");
-        Art.press(mini,v->owner.build(false));head.addView(mini,dp(c,44),dp(c,42));
-        add(root,head,42,0);
+        Art.press(mini,v->owner.fold());head.addView(mini,dp(c,44),dp(c,HEADER));
+        add(root,head,HEADER,0);
         scroll=new ScrollView(c);body=stack(c,false);scroll.addView(body);
         scroll.setBackgroundColor(colors.canvas);scroll.setVerticalScrollBarEnabled(false);
-        add(root,scroll,214,0);
-        screen=this::home;paint();
+        add(root,scroll,CONTENT,0);
+        screen=this::home;render(false,0);
     }
     void title(String s){boolean home=history.isEmpty();
-        caption.setText(s);mark.setImageResource(home?R.drawable.i_logo:R.drawable.i_next);
+        caption.setText(s);mark.setImageResource(home?R.drawable.signal_mono:R.drawable.i_next);
         mark.setRotation(home?0:180);mark.setContentDescription(home?"收起信标，可拖动":"返回上一级");
         caption.setContentDescription((home?"卫戍信标":s)+"，轻点收起，拖动移动");
         scan.setVisibility(home?View.VISIBLE:View.GONE);}
-    void open(Runnable child){history.push(screen);screen=child;paint();}
+    void open(Runnable child){history.push(screen);screen=child;render(false,1);}
     String key(){
         Courier link=Signal.social();
         StringBuilder available=new StringBuilder();
@@ -70,18 +75,29 @@ final class Dock {
         if(next!=colors){
             colors=next;scroll.setBackgroundColor(colors.canvas);
             root.setBackgroundColor(colors.dark?colors.bar:INK);
-            paint();
-        }else if(dynamic&&!key().equals(last))paint();
+            render(true,0);
+        }else if(dynamic&&!key().equals(last))render(true,0);
     }
-    void paint(){
-        dynamic=false;body.removeAllViews();pad(body,history.isEmpty()?0:10,0);scroll.scrollTo(0,0);screen.run();last=key();Art.enter(body,false,1);
+    void paint(){render(false,0);}
+    void render(boolean refresh,int direction){
+        // Refresh link state in place. Only navigate to the top on a screen change.
+        Runnable before=screen;
+        dynamic=false;body.removeAllViews();pad(body,history.isEmpty()?0:10,0);
+        int oldHeight=preferredHeight;preferredHeight=CONTENT;
+        screen.run();last=key();
+        if(preferredHeight!=oldHeight)owner.layout();
+        if(!refresh||before!=screen){
+            scroll.scrollTo(0,0);
+            if(direction!=0||before!=screen)Art.enter(body,false,direction<0?-1:1);
+        }
     }
     TextView option(String label,Runnable run){
-        TextView b=button(c,label,colors.surface,colors.text,v->run.run());add(body,b,44,4);return b;
+        TextView b=button(c,label,colors.surface,colors.text,v->run.run());
+        b.setTextSize(15);pad(b,10,6);add(body,b,-2,4);return b;
     }
     void primary(String label,Runnable go){
         TextView button=option(label,go);
-        button.setBackgroundColor(MINT);button.setTextColor(INK);
+        button.setBackground(Art.ripple(new android.graphics.drawable.ColorDrawable(MINT)));button.setTextColor(INK);
     }
     void pair(String l,Runnable left,String r,Runnable right){
         LinearLayout line=stack(c,true);
@@ -89,22 +105,27 @@ final class Dock {
         line.addView(new View(c),dp(c,5),1);stretch(line,button(c,r,MINT,INK,v->right.run()));
         add(body,line,44,4);
     }
-    void info(String msg){TextView t=text(c,msg,12,colors.muted,false);pad(t,6,7);add(body,t,-2,3);}
+    TextView info(String msg){TextView t=text(c,msg,12,colors.muted,false);pad(t,6,7);add(body,t,-2,3);return t;}
     void warn(String value){Toast.makeText(c,value,Toast.LENGTH_SHORT).show();}
     void home(){
         dynamic=true;current=null;
         Courier link=Signal.social();
         android.text.SpannableString title=new android.text.SpannableString("卫戍信标  GARRISON BEACON");
         title.setSpan(new android.text.style.RelativeSizeSpan(.68f),6,title.length(),0);
-        title.setSpan(new android.text.style.TypefaceSpan("serif"),6,title.length(),0);
+        title.setSpan(new android.text.style.TypefaceSpan(c.getResources().getFont(R.font.bender)),6,title.length(),0);
         title("");caption.setText(title);
         Art.BeaconArt tower=new Art.BeaconArt(c,colors.dark);tower.live(Signal.discovering());add(body,tower,76,0);
-        LinearLayout line=stack(c,true);pad(line,19,0);line.setGravity(Gravity.CENTER_VERTICAL);
-        line.addView(text(c,"◆  ",13,MINT,true));line.addView(text(c,"附近博士   ",15,WHITE,true));
+        LinearLayout line=stack(c,true);pad(line,16,0);line.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout readings=stack(c,false);readings.addView(text(c,"附近博士",15,WHITE,true));
+        boolean live=Signal.discovering();
+        TextView mode=text(c,live?"游戏中 "+Signal.players()+" 位":Signal.instance==null?"发现已关闭":"发现待命",12,live?MINT:0xffd0dedd,false);
+        add(readings,mode,-2,3);line.addView(readings);
+        line.addView(new View(c),dp(c,16),1);
         int[] digits={R.drawable.n0,R.drawable.n1,R.drawable.n2,R.drawable.n3,R.drawable.n4,R.drawable.n5,R.drawable.n6,R.drawable.n7,R.drawable.n8,R.drawable.n9};
         for(char n:String.format(Locale.ROOT,"%02d",Signal.count()).toCharArray())
             line.addView(icon(c,digits[n-'0'],WHITE),dp(c,27),dp(c,35));
         line.addView(text(c,"  位",15,WHITE,true));tower.addView(line,-1,-1);
+        tower.setContentDescription("附近 "+Signal.count()+" 位，"+mode.getText()+"，选择博士");
         Art.press(tower,v->open(this::people));
         Invite latest=null;int total=0;
         if(link!=null)for(Chat chat:link.chats)for(int i=chat.log.size()-1;i>=0;i--){
@@ -113,30 +134,35 @@ final class Dock {
         row(R.drawable.i_recv,"收到邀请",total,latest==null?"暂无邀请":latest.difficulty,latest,this::received);
         row(R.drawable.i_send,"发出邀请",0,"选择博士",null,this::recipients);
         row(R.drawable.i_chat,"快捷交流",link==null?0:link.unread(),
-            !Signal.discovering()?"发现待命":Signal.count()==0?Signal.scanning():"",null,this::people);
+            !live?"":Signal.count()==0?Signal.scanning():"",null,this::people);
     }
     void row(int glyph,String name,int number,String right,Invite invite,Runnable go){
         LinearLayout row=stack(c,true);row.setGravity(Gravity.CENTER_VERTICAL);
-        pad(row,14,0);row.addView(icon(c,glyph,colors.text),dp(c,20),dp(c,20));
+        row.setBackgroundColor(colors.surface);
+        pad(row,14,0);row.addView(icon(c,glyph,colors.accent),dp(c,21),dp(c,21));
         TextView label=text(c,name,15,colors.text,true);pad(label,9,0);row.addView(label);
         if(number>0){
             TextView badge=text(c,number>99?"99+":String.valueOf(number),12,WHITE,true);
             badge.setGravity(Gravity.CENTER);badge.setBackgroundColor(0xffcf3b1c);
             row.addView(badge,dp(c,number>9?25:17),dp(c,17));
         }
-        stretch(row,new View(c));
-        if(invite!=null)grade(row,invite.difficulty);
+        LinearLayout details=stack(c,true);details.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        stretch(row,details);
+        if(invite!=null)grade(details,invite.difficulty);
         if(glyph==R.drawable.i_chat){
             int i=0;for(Peers.Seen p:Signal.nearby()){
-                if(i++==3)break;row.addView(new Art.Crest(c,p.number%4),dp(c,22),dp(c,22));
+                if(i++==3)break;
+                details.addView(new View(c),dp(c,3),1);
+                details.addView(new Art.Crest(c,p.number%4),dp(c,22),dp(c,22));
             }
         }
         TextView hint=text(c,right,12,colors.muted,false);hint.setSingleLine();hint.setMaxWidth(dp(c,112));
-        hint.setEllipsize(android.text.TextUtils.TruncateAt.END);pad(hint,5,0);row.addView(hint);
+        hint.setEllipsize(android.text.TextUtils.TruncateAt.END);pad(hint,5,0);details.addView(hint);
         row.addView(icon(c,R.drawable.i_next,colors.muted),dp(c,16),dp(c,16));
         Art.press(row,v->open(go));add(body,row,45,0);
-        View rule=new View(c);rule.setBackgroundColor(colors.line);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(c,1));lp.leftMargin=lp.rightMargin=dp(c,13);body.addView(rule,lp);
+        if(glyph!=R.drawable.i_chat){
+            View rule=new View(c);rule.setBackgroundColor(colors.line);add(body,rule,1,0);
+        }
     }
     static void grade(LinearLayout row,String difficulty){
         int[] icons={R.drawable.grade0,R.drawable.grade1,R.drawable.grade2,R.drawable.grade3};
@@ -169,7 +195,7 @@ final class Dock {
     void pending(Chat chat,boolean invite){
         open(()->{
             if(!chat.open()){room(chat);return;}
-            current=chat;
+            current=chat;messages.watch(chat);
             screen=()->room(chat);
             history.push(screen);
             screen=invite?()->compose(chat):this::phrases;
@@ -179,7 +205,14 @@ final class Dock {
     void people(){
         dynamic=true;title("选择博士");
         Courier link=Signal.social();
-        if(link==null||!Signal.discovering()){info("附近发现未启动。请检查游戏识别或在终端手动开启。");return;}
+        Signal active=Signal.instance;
+        if(link==null||!Signal.discovering()){
+            if(active!=null&&active.canOverride()&&!active.temporary()){
+                info("游戏尚未识别。开启后会向附近广播，锁屏或到期即停止临时发现。");
+                primary("临时发现 10 分钟",()->{active.toggleTemporary();paint();});
+            }else info(active==null?"附近发现未启动。":Signal.last);
+            return;
+        }
         for(Chat chat:link.chats)if(!chat.closed||!chat.log.isEmpty()){
             option((chat.unread?"◆  ":"")+chat.name()+"  ·  "+(chat.open()&&chat.bond.waiting()?"关系申请":chat.open()&&chat.bond.card!=null&&chat.bond.card.friend?"好友通讯":chat.status()),()->open(()->room(chat)));
         }
@@ -191,9 +224,11 @@ final class Dock {
         }
         if(n>0)option("向全部 "+n+" 位免打扰博士申请",()->{for(Peers.Seen item:nearby)if(link.needsRequest(item))link.ask(item);paint();});
         if(body.getChildCount()==0)info("暂未发现可通讯的博士，请确认对方已开启发现。");
+        if(active!=null&&active.temporary())option("结束临时发现",active::toggleTemporary);
         option(Signal.scanning()+"  /  重新扫描",()->{Signal.rescan();paint();warn(Signal.scanning());});
     }
     void room(Chat chat){
+        if(current!=chat)messages.watch(chat);
         dynamic=true;current=chat;
         if(chat.unread){chat.unread=false;Courier link=Signal.social();if(link!=null)link.changes++;}
         title(chat.name()+" · "+(chat.open()&&chat.bond.card!=null&&chat.bond.card.friend?"好友通讯":chat.status()));
@@ -202,7 +237,14 @@ final class Dock {
             info(chat.code);
             pair("无法核对",()->{chat.confirm(false);paint();},"全部一致",()->{chat.confirm(true);paint();});return;
         }
-        if(chat.viaWifi()&&!chat.closed)info("Wi-Fi Aware 直连");
+        if(chat.open())info(chat.route()+"  /  "+chat.stats.summary());
+        else if(chat.viaWifi()&&!chat.closed)info("Wi-Fi Aware 直连");
+        if(chat.interrupted&&chat.retryable())primary("重新连接",()->{
+            Courier link=Signal.social();
+            Chat next=link==null?null:link.reconnect(chat);
+            if(next==null){Signal.rescan();warn("未找到原信标，请重新选择");return;}
+            screen=()->room(next);paint();
+        });
         if(chat.showCode())info("供对方当面核对  /  "+chat.code);
         if(Courier.IN.equals(chat.state)){
             info("对方希望与你交换快捷短语和邀请。");
@@ -221,9 +263,10 @@ final class Dock {
         }else if(chat.closed&&chat.log.isEmpty())info(chat.status());
         for(int i=chat.log.size()-1;i>=0;i--){
             Item m=chat.log.get(i);
-            String who=m.mine?"我 · "+m.delivery:"对方";
-            if(m.invite==null)info(who+"   /   "+m.text);
-            else invitation(who,m);
+            String who=m.mine?"我 · "+(m.delivered()?"✓ ":"")+m.delivery:"对方";
+            TextView receipt=m.invite==null?info(who+"   /   "+m.text):invitation(who,m);
+            if(m.delivered()&&m.invite==null)receipt.setTextColor(colors.accent);
+            if(i==chat.log.size()-1)messages.show(m,receipt);
         }
         if(chat.open())option("结束通讯",()->{chat.leave();paint();});
     }
@@ -235,10 +278,10 @@ final class Dock {
         if(b.card==null&&b.record)option("仅记录交汇",()->{b.offer(Bond.RECORD);screen=history.pop();paint();});
         option("添加好友",()->{b.offer(Bond.FRIEND);screen=history.pop();paint();});
     }
-    void invitation(String from,Item item){
+    TextView invitation(String from,Item item){
         Invite x=item.invite;
         TextView t=option(from+"  /  "+x.difficulty,()->{item.viewed=true;open(()->detail(x));});
-        t.setBackgroundColor(0xff101619);t.setTextColor(x.color());
+        t.setBackgroundColor(0xff101619);t.setTextColor(x.color());return t;
     }
     void received(){
         dynamic=true;title("收到邀请");
@@ -303,10 +346,16 @@ final class Dock {
         String[] labels={"常用","组队","等几分钟","选择难度"};
         for(int i=0;i<4;i++){
             int index=i;boolean active=category==i;
-            TextView tab=button(c,labels[i],active?MINT:INK,active?INK:WHITE,v->{category=index;paint();});
-            tab.setTextSize(13);pad(tab,0,0);stretch(tabs,tab);
+            TextView tab=button(c,labels[i],active?MINT:INK,active?INK:WHITE,v->{
+                if(category==index)return;
+                int direction=Integer.compare(index,category);
+                category=index;paint();
+                for(int j=1;j<body.getChildCount();j++)Motion.slide(body.getChildAt(j),direction*9,0,Motion.QUICK);
+            });
+            tab.setSelected(active);tab.setTextSize(13);pad(tab,0,0);stretch(tabs,tab);
         }
-        add(body,tabs,40,6);
+        preferredHeight=TAB_HEIGHT+4+4*(ROW_HEIGHT+ROW_GAP);
+        add(body,tabs,TAB_HEIGHT,4);
         if(category==2){waitTime();return;}
         if(category==3){
             LinearLayout cards=stack(c,true);
@@ -330,18 +379,18 @@ final class Dock {
             for(int j=i;j<i+2;j++){
                 int index=j;
                 TextView item=button(c,Phrases.line(j),colors.surface,colors.text,v->deliver(current,index,null));
-                item.setTextSize(14);pad(item,2,0);
+                item.setTextSize(14);item.setMinHeight(dp(c,ROW_HEIGHT));pad(item,2,0);
                 item.setBackground(Art.ripple(Art.outline(colors.surface,colors.line,1)));
                 if(j>i)row.addView(new View(c),dp(c,5),1);
                 stretch(row,item);
             }
-            add(body,row,category==0?46:37,5);
+            add(body,row,-2,ROW_GAP);
         }
     }
     void waitTime(){
 
         pair("− 1",()->{minutes=Math.max(1,minutes-1);paint();},"＋ 1",()->{minutes=Math.min(99,minutes+1);paint();});
         pair("− 5",()->{minutes=Math.max(1,minutes-5);paint();},"＋ 5",()->{minutes=Math.min(99,minutes+5);paint();});
-        option("发送「等我 "+minutes+" 分钟」",()->deliver(current,100+minutes,null));
+        primary("发送「等我 "+minutes+" 分钟」",()->deliver(current,100+minutes,null));
     }
 }

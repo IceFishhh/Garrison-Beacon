@@ -20,7 +20,7 @@ final class Ui {
     }
     static TextView button(Context c,String label,int bg,int fg,View.OnClickListener tap){
         TextView b=text(c,label,16,fg,true);b.setGravity(Gravity.CENTER);b.setMinHeight(dp(c,46));
-        b.setPadding(dp(c,10),0,dp(c,10),0);b.setFocusable(true);b.setOnClickListener(tap);
+        b.setPadding(dp(c,10),0,dp(c,10),0);b.setFocusable(true);b.setOnClickListener(tap);Motion.touch(b);
         b.setBackground(new RippleDrawable(android.content.res.ColorStateList.valueOf(0x2266aabb),new ColorDrawable(bg),null));
         b.setAccessibilityDelegate(new View.AccessibilityDelegate(){
             @Override public void onInitializeAccessibilityNodeInfo(View v,android.view.accessibility.AccessibilityNodeInfo n){

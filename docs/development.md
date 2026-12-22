@@ -1,4 +1,4 @@
-# 卫戍信标 · 0.21 Wi-Fi Aware 发现与通讯
+# 卫戍信标 · 0.24 交互动效
 
 Android 12 及以上，目标 API 36。Java 原生控件，含 ONNX Runtime Android 1.22.0 及 PP-OCRv4 本地识别模型。竖屏终端、横屏验证区、悬浮窗、BLE 广播与扫描、前台状态检测和本地邀请解析共用一个 APK。本版包含游戏内发现修复、双向好友申请和本机交汇档案。远程消息及账号同步尚未实现。首次进入后按两步引导选择运行模式、授权或跳过。仅游戏期间保留一键打开明日方舟的入口。
 
@@ -16,6 +16,27 @@ Android 12 及以上，目标 API 36。Java 原生控件，含 ONNX Runtime Andr
 - Book 保存最多 32 份本机档案。每份单独保存双方配对凭据、本机序号与备注、好友状态和最近 50 次日期。存储在应用私有 SharedPreferences，未单独加密，禁用应用备份。请使用内部测试数据。双方任一方暂停记录，下一次建立通讯时双端均不新增日期，仍可识别原好友。删除仅作用于本机，对方设备可自行移除旧档案。
 - Channel 通过 [Android SSLParameters](https://developer.android.com/reference/javax/net/ssl/SSLParameters#setApplicationProtocols(java.lang.String%5B%5D)) 在 TLS 建连时协商扩展。Bond 在临时通讯建立后处理申请和回执，Recognition 使用系统 [HmacSHA256](https://developer.android.com/reference/javax/crypto/Mac)、每次连接的新随机数及定长响应进行匹配。广播不携带静态好友凭据。好友仅表示双方保存过这段关系，不能验证游戏账号。双方都要升级至本版才能完整测试。
 - 突然断电或最后一条确认丢失可能造成单端残留，需在本机移除后重新申请。删除、换机、清除数据后不支持云恢复。没有好友远程推送或设备间黑名单。
+
+## v0.24 交互动效
+
+- Motion 使用 Android 原生属性动画，反馈、转场、强调分别为 120、190、250 毫秒。使用系统动画时长开关。拖动时直接跟手，执行收起操作时按标签位置确定缩放中心。
+- 底栏使用 Palette.accent，浅色深绿、深色薄荷绿。快速切页从上一条指示线的当前横坐标接续，标题短线同色。既有设置开关和单选控件保留蓝色。
+- 附近列表按本轮编号判断新出现的行。消息反馈只观察当前会话的最新消息，根据实际回执显示对勾。横幅在关闭提醒、锁屏或停止服务时立即移除。
+- 回归检查包含连续切换底栏、悬浮窗展开和收起时拖动、贴边、子页返回、快速切换短语分类、双设备发送与接收邀请。将模拟器动画时长缩放设为 0 后检查操作，再恢复原值。
+
+## v0.23 终端界面优化
+
+- 原生 Android 界面沿用 Palette 和 Art，采用 ak-ui 的 system 风格。信号蓝用于选中提示，薄荷绿用于信标状态和主要操作。底栏使用本地矢量资源，数字与英文标注使用内置 Bender，中文沿用系统字体。
+- Terminal 的空列表根据服务状态提供终端设置或通讯诊断。首页、通讯、交汇与个人页共用标题和分区层次。
+- Dock 区分页面切换和就地刷新。刷新不主动滚回顶部或重播入场效果。快捷交流预留四行，Panel 按屏幕安全区限制高度。
+- 回归时检查两种配色、窄屏大字体、游戏横屏拖动收起与子页返回、快捷交流四个分类、附近消息收发。未引入新的权限和网络依赖。
+
+## v0.22 通讯诊断与重连
+
+- ConnectionStats 按会话记录通道尝试、身份核对及回执耗时。复用真实消息的回执，不为统计额外发包。每次建立连接时每种通道至多尝试一次，建立会话后不自动迁移。
+- Courier 保留最近 5 条匿名连接事件。通讯中断后允许用户主动重连，检查临时身份、重新走免打扰审批，不重放未确认消息。待核对的入站申请若中断，结束申请。
+- Signal 仅在游戏模式待命时提供临时发现入口。锁屏、超时、识别到游戏或切换模式都会退出临时发现。Home 位于前台时隐藏由临时发现自动唤起的悬浮图标。
+- SocketCheck 用本机回环替代 Aware 的网络接入，覆盖中途断开、重新审批、历史消息保留、禁止自动重发和过期身份。无线链路、实际距离和功耗需双真机测试。
 
 ## v0.21 Wi-Fi Aware 数据通道
 
@@ -85,7 +106,7 @@ JDK 的 java 和 javac 需要在 PATH 中。在源码目录执行以下命令验
 
 ```powershell
 $pkg='app/src/main/java/fan/beacon'
-javac -encoding UTF-8 -d build/checks "$pkg/AwareFrame.java" "$pkg/AwareGate.java" "$pkg/ScanPolicy.java" "$pkg/Peers.java" "$pkg/Invite.java" "$pkg/Presence.java" "$pkg/Phrases.java" "$pkg/Recognition.java" tests/Checks.java
+javac -encoding UTF-8 -d build/checks "$pkg/ConnectionStats.java" "$pkg/AwareFrame.java" "$pkg/AwareGate.java" "$pkg/ScanPolicy.java" "$pkg/Peers.java" "$pkg/Invite.java" "$pkg/Presence.java" "$pkg/Phrases.java" "$pkg/Recognition.java" tests/Checks.java
 java -ea -cp build/checks fan.beacon.Checks
 ```
 

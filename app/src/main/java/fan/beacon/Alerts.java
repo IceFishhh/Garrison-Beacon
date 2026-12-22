@@ -20,7 +20,11 @@ final class Alerts {
     private boolean showingInvite;
     private long nextFound,nextInvite;
     private int arrivals;
-    private final Runnable dismiss=this::hide;
+    private final Runnable dismiss=this::fade;
+    private void fade(){
+        View current=banner;
+        if(current!=null)Motion.dismiss(current,()->{if(banner==current)hide();});
+    }
     private final Runnable batch=()->{
         int n=Math.min(arrivals,Signal.count());arrivals=0;
         if(n>0&&SystemClock.elapsedRealtime()>=nextFound&&!showingInvite){
@@ -63,6 +67,7 @@ final class Alerts {
     static void dismissCurrent(){if(Signal.instance!=null)Signal.instance.alerts.hide();}
     void hide(){
         handler.removeCallbacks(dismiss);
+        if(banner!=null)banner.animate().cancel();
         if(banner!=null)try{window.removeViewImmediate(banner);}catch(RuntimeException ignored){}
         banner=null;window=null;showingInvite=false;
     }
@@ -102,6 +107,7 @@ final class Alerts {
                     else if(panel!=null&&Panel.active==panel)panel.openAlert(invite);
                 });
                 window.addView(row,lp);banner=row;showingInvite=invite;
+                Motion.slide(row,0,-16,Motion.NORMAL);
                 handler.postDelayed(dismiss,invite?4800:3400);
                 return;
             }
